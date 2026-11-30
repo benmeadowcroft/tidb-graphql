@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.10](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.9...v0.12.10) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/go-sql-driver/mysql ([#59](https://github.com/benmeadowcroft/tidb-graphql/issues/59)) ([def5ae9](https://github.com/benmeadowcroft/tidb-graphql/commit/def5ae9a74190550704012f3799fc58845622d1a))
+
 ## [0.12.9](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.8...v0.12.9) (2026-11-23)
 
 

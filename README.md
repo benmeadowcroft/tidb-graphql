@@ -1,8 +1,6 @@
 # TiDB GraphQL
 
-TiDB GraphQL is a SQL-first GraphQL server for teams who want a fast API over TiDB by introspecting a live schema into GraphQL.
-
-This project is experimental.
+TiDB GraphQL generates a GraphQL API directly from your live TiDB schema. Point it at a database and get a working GraphQL API without hand-writing a schema or resolvers, and with your tables as the single source of truth.
 
 ## Quick start
 

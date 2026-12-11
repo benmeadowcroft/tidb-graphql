@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.11](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.10...v0.12.11) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** bump the go-minor-patch group with 13 updates ([#62](https://github.com/benmeadowcroft/tidb-graphql/issues/62)) ([b181f1b](https://github.com/benmeadowcroft/tidb-graphql/commit/b181f1b892c5d6d0472dea0b629f9b36a6e36661))
+
 ## [0.12.10](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.9...v0.12.10) (2026-11-30)
 
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.11](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.10...v0.12.11) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump Go toolchain to 1.26.12 and x/net to v0.65.0 ([#64](https://github.com/benmeadowcroft/tidb-graphql/issues/64)) ([2d12f9a](https://github.com/benmeadowcroft/tidb-graphql/commit/2d12f9abd9a4d396882c292ebac38d9e3d96cc32))
+* **deps:** bump Go toolchain to go1.26.12 ([#65](https://github.com/benmeadowcroft/tidb-graphql/issues/65)) ([5aa8cc1](https://github.com/benmeadowcroft/tidb-graphql/commit/5aa8cc1364fb1d14b954abb42f8ca6e77b7c6eb8))
+* **deps:** bump the go-minor-patch group with 13 updates ([#62](https://github.com/benmeadowcroft/tidb-graphql/issues/62)) ([b181f1b](https://github.com/benmeadowcroft/tidb-graphql/commit/b181f1b892c5d6d0472dea0b629f9b36a6e36661))
+* **deps:** bump the go-minor-patch group with 4 updates ([#66](https://github.com/benmeadowcroft/tidb-graphql/issues/66)) ([34e9e3d](https://github.com/benmeadowcroft/tidb-graphql/commit/34e9e3de0a6e2f21eed5d7786ea55503e2e821ac))
+
 ## [0.12.10](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.9...v0.12.10) (2026-11-30)
 
 

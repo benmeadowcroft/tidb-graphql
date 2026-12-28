@@ -90,11 +90,13 @@ grouped into their own PR so they aren't held up by routine updates.
 [go-toolchain.yml](.github/workflows/go-toolchain.yml) checks weekly for a new Go
 patch release and opens a `fix(deps)` PR bumping the `toolchain` line in `go.mod`.
 
-Auto-merge and the toolchain PRs use a token from a GitHub App, because merges
+Auto-merge, toolchain PRs and release-please use GitHub App installation tokens because merges
 and PRs made with the default `GITHUB_TOKEN` don't trigger other workflows (CI,
 release-please, the image build). The app's client ID and private key are stored
 as `DEPS_BOT_CLIENT_ID` and `DEPS_BOT_PRIVATE_KEY` in both the Actions secrets and
 the Dependabot secrets, since Dependabot-triggered workflows can only read the latter.
+Release-please requests write access to contents, issues and pull requests for this repository
+to maintain release PRs and labels, create tags and publish releases.
 
 Vulnerability checks are split by purpose:
 

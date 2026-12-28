@@ -1,6 +1,6 @@
 # PLAN-003: Authenticate release-please with the existing GitHub App
 
-Status: Approved
+Status: Complete
 Owner: Codex
 Risk: High (CI and release trust)
 Last updated: 2026-12-28 (UTC)
@@ -32,7 +32,7 @@ Renewing the static token retains manual rotation. Using GITHUB_TOKEN risks supp
 - Parse YAML, compare workflow name, triggers, concurrency, pins and release inputs with main, verify token wiring and removal of the old workflow reference. Run actionlint if installed and git diff --check.
 - Require all applicable final PR checks including integration. After merge verify the new main run authenticates. Check PR CI and v-tag builds when the next eligible release occurs. A docs-only push may produce no release.
 
-Local YAML comparison with 52cc331 passed, including token wiring, action pins and unchanged triggers and inputs. git diff --check passed. actionlint was unavailable.
+Repeated the YAML comparison against current origin/main (52cc331). Token wiring, action pins, unchanged triggers and inputs, and the workflow name used by auto-release all passed. Confirmed the PR and v-tag build triggers. `git diff --check` passed. Skipped actionlint because it was unavailable.
 
 ## Reviews
 
@@ -44,4 +44,4 @@ Local YAML comparison with 52cc331 passed, including token wiring, action pins a
 
 ## Outcome
 
-Implemented and reviewed locally. Push, PR checks and post-merge validation remain pending.
+Release-please now uses the existing GitHub App and CONTRIBUTING.md describes the permissions. No secrets or App settings changed. All applicable PR checks, including integration, must pass before Ben merges. After merge, verify authentication on main and check downstream CI and tag builds at the next eligible release.

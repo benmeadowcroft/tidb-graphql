@@ -1,6 +1,6 @@
 # PLAN-002: GraphQL schema snapshot test
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: Normal (tests only, so normally Light; this is the workflow trial from PLAN-001)
 Last updated: 2026-12-28
@@ -131,7 +131,7 @@ breaks clients. The tests don't skip when a feature such as `VECTOR` is missing;
 
 ## Outcome
 
-Built as planned on 2026-12-28. Still to do: the CI run, then set `Complete`.
+Built as planned on 2026-12-28, in PR #70.
 
 Passed locally, against a temporary standalone TiDB v8.5.5:
 
@@ -141,7 +141,9 @@ Passed locally, against a temporary standalone TiDB v8.5.5:
 - All five deliberate breaks were caught.
 - `just fmt tidy vet test-race`, with `go.mod` and `go.sum` unchanged.
 
-Not run: `just lint`, because `golangci-lint` isn't installed on this machine.
+Passed in CI on commit `0bbf873`: every job that applied, including lint, which wasn't run locally because
+`golangci-lint` isn't installed there. The snapshots generated locally matched, and the two tests took about
+0.3 seconds together.
 
 Differences from the plan:
 

@@ -1,0 +1,1384 @@
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+"Reads the selected root field subtree from an exact TiDB historical snapshot."
+directive @asOf(
+  offsetSeconds: Int
+  time: DateTime
+) on FIELD
+
+"Marks an element of a GraphQL schema as no longer supported."
+directive @deprecated(
+  "Explains why this element was deprecated, usually also including a suggestion for how to access supported similar data. Formattedin [Markdown](https://daringfireball.net/projects/markdown/)."
+  reason: String = "No longer supported"
+) on ENUM_VALUE | FIELD_DEFINITION
+
+"Directs the executor to include this field or fragment only when the `if` argument is true."
+directive @include(
+  "Included when true."
+  if: Boolean!
+) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+"Directs the executor to skip this field or fragment when the `if` argument is true."
+directive @skip(
+  "Skipped when true."
+  if: Boolean!
+) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+type ArticleReviewers implements Node {
+  article: Articles
+  articleId: Int!
+  author: Authors
+  authorId: Int!
+  id: ID!
+  verdict: String!
+}
+
+type ArticleReviewersAggregateFields {
+  avg: ArticleReviewersAvgFields
+  count: Int!
+  countDistinct: ArticleReviewersCountDistinctFields
+  max: ArticleReviewersMaxFields
+  min: ArticleReviewersMinFields
+  sum: ArticleReviewersSumFields
+}
+
+type ArticleReviewersAvgFields {
+  articleId: Float
+  authorId: Float
+}
+
+type ArticleReviewersConnection {
+  aggregate: ArticleReviewersAggregateFields!
+  edges: [ArticleReviewersEdge!]!
+  nodes: [ArticleReviewers!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ArticleReviewersCountDistinctFields {
+  articleId: Int!
+  authorId: Int!
+  verdict: Int!
+}
+
+type ArticleReviewersEdge {
+  cursor: String!
+  node: ArticleReviewers!
+}
+
+type ArticleReviewersMaxFields {
+  articleId: Int
+  authorId: Int
+  verdict: String
+}
+
+type ArticleReviewersMinFields {
+  articleId: Int
+  authorId: Int
+  verdict: String
+}
+
+input ArticleReviewersOrderByClauseInput {
+  articleId: OrderDirection
+  authorId: OrderDirection
+}
+
+input ArticleReviewersScalarWhere {
+  AND: [ArticleReviewersScalarWhere!]
+  OR: [ArticleReviewersScalarWhere!]
+  articleId: IntFilter
+  authorId: IntFilter
+  verdict: StringFilter
+}
+
+type ArticleReviewersSumFields {
+  articleId: Float
+  authorId: Float
+}
+
+input ArticleReviewersWhere {
+  AND: [ArticleReviewersWhere!]
+  OR: [ArticleReviewersWhere!]
+  article: ArticlesWhereToOneRelationFilter
+  articleId: IntFilter
+  author: AuthorsWhereToOneRelationFilter
+  authorId: IntFilter
+  verdict: StringFilter
+}
+
+input ArticleReviewersWhereToManyRelationFilter {
+  none: ArticleReviewersScalarWhere
+  some: ArticleReviewersScalarWhere
+}
+
+type Articles implements Node {
+  articleReviewers(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [ArticleReviewersOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: ArticleReviewersWhere
+  ): ArticleReviewersConnection!
+  author: Authors
+  authorId: Int!
+  body: String!
+  databaseId: Int!
+  embedding: Vector
+  id: ID!
+  publishedAt: DateTime
+  tags(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [TagsOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: TagsWhere
+  ): TagsConnection!
+  title: String!
+  titleUpper: String
+  wordCount: Int!
+}
+
+type ArticlesAggregateFields {
+  avg: ArticlesAvgFields
+  count: Int!
+  countDistinct: ArticlesCountDistinctFields
+  max: ArticlesMaxFields
+  min: ArticlesMinFields
+  sum: ArticlesSumFields
+}
+
+type ArticlesAvgFields {
+  authorId: Float
+  databaseId: Float
+  wordCount: Float
+}
+
+type ArticlesConnection {
+  aggregate: ArticlesAggregateFields!
+  edges: [ArticlesEdge!]!
+  nodes: [Articles!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ArticlesCountDistinctFields {
+  authorId: Int!
+  body: Int!
+  databaseId: Int!
+  publishedAt: Int!
+  title: Int!
+  titleUpper: Int!
+  wordCount: Int!
+}
+
+type ArticlesEdge {
+  cursor: String!
+  node: Articles!
+}
+
+type ArticlesEmbeddingVectorConnection {
+  edges: [ArticlesEmbeddingVectorEdge!]!
+  nodes: [Articles!]!
+  pageInfo: PageInfo!
+}
+
+type ArticlesEmbeddingVectorEdge {
+  cursor: String!
+  distance: Float!
+  node: Articles!
+  rank: Int!
+}
+
+type ArticlesMaxFields {
+  authorId: Int
+  body: String
+  databaseId: Int
+  publishedAt: DateTime
+  title: String
+  titleUpper: String
+  wordCount: Int
+}
+
+type ArticlesMinFields {
+  authorId: Int
+  body: String
+  databaseId: Int
+  publishedAt: DateTime
+  title: String
+  titleUpper: String
+  wordCount: Int
+}
+
+input ArticlesOrderByClauseInput {
+  authorId: OrderDirection
+  databaseId: OrderDirection
+  publishedAt: OrderDirection
+}
+
+input ArticlesScalarWhere {
+  AND: [ArticlesScalarWhere!]
+  OR: [ArticlesScalarWhere!]
+  authorId: IntFilter
+  body: StringFilter
+  databaseId: IntFilter
+  publishedAt: DateTimeFilter
+  title: StringFilter
+  titleUpper: StringFilter
+  wordCount: IntFilter
+}
+
+type ArticlesSumFields {
+  authorId: Float
+  databaseId: Float
+  wordCount: Float
+}
+
+input ArticlesWhere {
+  AND: [ArticlesWhere!]
+  OR: [ArticlesWhere!]
+  articleReviewers: ArticleReviewersWhereToManyRelationFilter
+  author: AuthorsWhereToOneRelationFilter
+  authorId: IntFilter
+  body: StringFilter
+  databaseId: IntFilter
+  publishedAt: DateTimeFilter
+  tags: TagsWhereToManyRelationFilter
+  title: StringFilter
+  titleUpper: StringFilter
+  wordCount: IntFilter
+}
+
+input ArticlesWhereToManyRelationFilter {
+  none: ArticlesScalarWhere
+  some: ArticlesScalarWhere
+}
+
+input ArticlesWhereToOneRelationFilter {
+  is: ArticlesScalarWhere
+  isNull: Boolean
+}
+
+enum AuthorTier {
+  FREE
+  PAID
+}
+
+input AuthorTierFilter {
+  eq: AuthorTier
+  in: [AuthorTier!]
+  isNull: Boolean
+  ne: AuthorTier
+  notIn: [AuthorTier!]
+}
+
+"People who write articles."
+type Authors implements Node {
+  articleReviewers(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [ArticleReviewersOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: ArticleReviewersWhere
+  ): ArticleReviewersConnection!
+  articles(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [ArticlesOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: ArticlesWhere
+  ): ArticlesConnection!
+  bio: String
+  databaseId: Int!
+  displayName: String!
+  "Address used to sign in."
+  email: String!
+  id: ID!
+  tier: AuthorTier!
+}
+
+type AuthorsAggregateFields {
+  avg: AuthorsAvgFields
+  count: Int!
+  countDistinct: AuthorsCountDistinctFields
+  max: AuthorsMaxFields
+  min: AuthorsMinFields
+  sum: AuthorsSumFields
+}
+
+type AuthorsAvgFields {
+  databaseId: Float
+}
+
+type AuthorsConnection {
+  aggregate: AuthorsAggregateFields!
+  edges: [AuthorsEdge!]!
+  nodes: [Authors!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AuthorsCountDistinctFields {
+  bio: Int!
+  databaseId: Int!
+  displayName: Int!
+  email: Int!
+  tier: Int!
+}
+
+type AuthorsEdge {
+  cursor: String!
+  node: Authors!
+}
+
+type AuthorsMaxFields {
+  bio: String
+  databaseId: Int
+  displayName: String
+  email: String
+  tier: AuthorTier
+}
+
+type AuthorsMinFields {
+  bio: String
+  databaseId: Int
+  displayName: String
+  email: String
+  tier: AuthorTier
+}
+
+input AuthorsOrderByClauseInput {
+  databaseId: OrderDirection
+  email: OrderDirection
+}
+
+input AuthorsScalarWhere {
+  AND: [AuthorsScalarWhere!]
+  OR: [AuthorsScalarWhere!]
+  bio: StringFilter
+  databaseId: IntFilter
+  displayName: StringFilter
+  "Address used to sign in."
+  email: StringFilter
+  tier: AuthorTierFilter
+}
+
+type AuthorsSumFields {
+  databaseId: Float
+}
+
+input AuthorsWhere {
+  AND: [AuthorsWhere!]
+  OR: [AuthorsWhere!]
+  articleReviewers: ArticleReviewersWhereToManyRelationFilter
+  articles: ArticlesWhereToManyRelationFilter
+  bio: StringFilter
+  databaseId: IntFilter
+  displayName: StringFilter
+  "Address used to sign in."
+  email: StringFilter
+  tier: AuthorTierFilter
+}
+
+input AuthorsWhereToOneRelationFilter {
+  is: AuthorsScalarWhere
+  isNull: Boolean
+}
+
+"64-bit integer value serialized as a string."
+scalar BigInt
+
+input BigIntFilter {
+  eq: BigInt
+  gt: BigInt
+  gte: BigInt
+  in: [BigInt!]
+  isNull: Boolean
+  lt: BigInt
+  lte: BigInt
+  ne: BigInt
+  notIn: [BigInt!]
+}
+
+input BooleanFilter {
+  eq: Boolean
+  isNull: Boolean
+  ne: Boolean
+}
+
+"Binary data serialized as RFC4648 base64 (standard alphabet with padding)."
+scalar Bytes
+
+input BytesFilter {
+  eq: Bytes
+  in: [Bytes!]
+  isNull: Boolean
+  ne: Bytes
+  notIn: [Bytes!]
+}
+
+type ConflictError implements MutationError {
+  conflictingField: String
+  message: String!
+}
+
+input ConnectArticleInput {
+  "Opaque node ID"
+  id: ID
+}
+
+input ConnectAuthorByEmailInput {
+  email: String!
+}
+
+input ConnectAuthorInput {
+  byEmail: ConnectAuthorByEmailInput
+  "Opaque node ID"
+  id: ID
+}
+
+input ConnectTagByNameInput {
+  name: String!
+}
+
+input ConnectTagInput {
+  byName: ConnectTagByNameInput
+  "Opaque node ID"
+  id: ID
+}
+
+type ConstraintError implements MutationError {
+  message: String!
+}
+
+input CreateArticleArticleReviewersNestedInput {
+  "Connect to an existing author by id or unique field."
+  authorConnect: ConnectAuthorInput
+  authorId: Int
+  verdict: String!
+}
+
+input CreateArticleInput {
+  "Inline-create articleReviewers within this mutation."
+  articleReviewersCreate: [CreateArticleArticleReviewersNestedInput!]
+  "Connect to an existing author by id or unique field."
+  authorConnect: ConnectAuthorInput
+  authorId: Int
+  body: String!
+  databaseId: Int
+  embedding: Vector
+  publishedAt: DateTime
+  "Connect existing tags within this mutation."
+  tagsConnect: [ConnectTagInput!]
+  title: String!
+  wordCount: Int
+}
+
+union CreateArticleResult = ConflictError | ConstraintError | CreateArticleSuccess | InputValidationError | InternalError | PermissionError
+
+input CreateArticleReviewerInput {
+  "Connect to an existing article by id or unique field."
+  articleConnect: ConnectArticleInput
+  articleId: Int
+  "Connect to an existing author by id or unique field."
+  authorConnect: ConnectAuthorInput
+  authorId: Int
+  verdict: String!
+}
+
+union CreateArticleReviewerResult = ConflictError | ConstraintError | CreateArticleReviewerSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateArticleReviewerSuccess {
+  articleReviewer: ArticleReviewers!
+}
+
+type CreateArticleSuccess {
+  article: Articles!
+}
+
+input CreateAuthorArticleReviewersNestedInput {
+  "Connect to an existing article by id or unique field."
+  articleConnect: ConnectArticleInput
+  articleId: Int
+  verdict: String!
+}
+
+input CreateAuthorArticlesNestedInput {
+  body: String!
+  databaseId: Int
+  embedding: Vector
+  publishedAt: DateTime
+  title: String!
+  wordCount: Int
+}
+
+input CreateAuthorInput {
+  "Inline-create articleReviewers within this mutation."
+  articleReviewersCreate: [CreateAuthorArticleReviewersNestedInput!]
+  "Inline-create articles within this mutation."
+  articlesCreate: [CreateAuthorArticlesNestedInput!]
+  bio: String
+  databaseId: Int
+  displayName: String!
+  "Address used to sign in."
+  email: String!
+  tier: AuthorTier
+}
+
+union CreateAuthorResult = ConflictError | ConstraintError | CreateAuthorSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateAuthorSuccess {
+  author: Authors!
+}
+
+input CreatePageViewInput {
+  day: Date!
+  region: String!
+  views: BigInt
+}
+
+union CreatePageViewResult = ConflictError | ConstraintError | CreatePageViewSuccess | InputValidationError | InternalError | PermissionError
+
+type CreatePageViewSuccess {
+  pageView: PageViews!
+}
+
+input CreateTagInput {
+  "Connect existing articles within this mutation."
+  articlesConnect: [ConnectArticleInput!]
+  databaseId: Int
+  name: String!
+}
+
+union CreateTagResult = ConflictError | ConstraintError | CreateTagSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateTagSuccess {
+  tag: Tags!
+}
+
+input CreateTypeSampleInput {
+  bigintValue: BigInt!
+  bytesValue: Bytes!
+  databaseId: Int
+  dateValue: Date!
+  datetimeValue: DateTime!
+  decimalValue: Decimal!
+  enumValue: TypeSampleEnumValue!
+  externalId: UUID!
+  floatValue: Float!
+  intValue: Int!
+  isActive: Boolean!
+  jsonValue: JSON!
+  level: Int!
+  setValue: [TypeSampleSetValue!]!
+  stringValue: String!
+  timeValue: Time!
+  vectorValue: Vector!
+  yearValue: Year!
+}
+
+union CreateTypeSampleResult = ConflictError | ConstraintError | CreateTypeSampleSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateTypeSampleSuccess {
+  typeSample: TypeSamples!
+}
+
+"Date value serialized as YYYY-MM-DD."
+scalar Date
+
+input DateFilter {
+  eq: Date
+  gt: Date
+  gte: Date
+  in: [Date!]
+  isNull: Boolean
+  lt: Date
+  lte: Date
+  ne: Date
+  notIn: [Date!]
+}
+
+"The `DateTime` scalar type represents a DateTime. The DateTime is serialized as an RFC 3339 quoted string"
+scalar DateTime
+
+input DateTimeFilter {
+  eq: DateTime
+  gt: DateTime
+  gte: DateTime
+  in: [DateTime!]
+  isNull: Boolean
+  lt: DateTime
+  lte: DateTime
+  ne: DateTime
+  notIn: [DateTime!]
+}
+
+"Fixed-point decimal value serialized as a string."
+scalar Decimal
+
+input DecimalFilter {
+  eq: Decimal
+  gt: Decimal
+  gte: Decimal
+  in: [Decimal!]
+  isNull: Boolean
+  lt: Decimal
+  lte: Decimal
+  ne: Decimal
+  notIn: [Decimal!]
+}
+
+union DeleteArticleResult = ConstraintError | DeleteArticleSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+union DeleteArticleReviewerResult = ConstraintError | DeleteArticleReviewerSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteArticleReviewerSuccess {
+  articleId: Int!
+  authorId: Int!
+  id: ID!
+}
+
+type DeleteArticleSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+union DeleteAuthorResult = ConstraintError | DeleteAuthorSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteAuthorSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+union DeletePageViewResult = ConstraintError | DeletePageViewSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeletePageViewSuccess {
+  day: Date!
+  id: ID!
+  region: String!
+}
+
+union DeleteTagResult = ConstraintError | DeleteTagSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteTagSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+union DeleteTypeSampleResult = ConstraintError | DeleteTypeSampleSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteTypeSampleSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+input FloatFilter {
+  eq: Float
+  gt: Float
+  gte: Float
+  in: [Float!]
+  isNull: Boolean
+  lt: Float
+  lte: Float
+  ne: Float
+  notIn: [Float!]
+}
+
+type ImportLog {
+  loggedAt: DateTime!
+  message: String!
+}
+
+type InputValidationError implements MutationError {
+  field: String
+  message: String!
+}
+
+input IntFilter {
+  eq: Int
+  gt: Int
+  gte: Int
+  in: [Int!]
+  isNull: Boolean
+  lt: Int
+  lte: Int
+  ne: Int
+  notIn: [Int!]
+}
+
+type InternalError implements MutationError {
+  message: String!
+}
+
+"Arbitrary JSON value serialized as a string."
+scalar JSON
+
+type Mutation {
+  createArticle(input: CreateArticleInput!): CreateArticleResult!
+  createArticleReviewer(input: CreateArticleReviewerInput!): CreateArticleReviewerResult!
+  createAuthor(input: CreateAuthorInput!): CreateAuthorResult!
+  createPageView(input: CreatePageViewInput!): CreatePageViewResult!
+  createTag(input: CreateTagInput!): CreateTagResult!
+  createTypeSample(input: CreateTypeSampleInput!): CreateTypeSampleResult!
+  deleteArticle(id: ID!): DeleteArticleResult!
+  deleteArticleReviewer(id: ID!): DeleteArticleReviewerResult!
+  deleteAuthor(id: ID!): DeleteAuthorResult!
+  deletePageView(id: ID!): DeletePageViewResult!
+  deleteTag(id: ID!): DeleteTagResult!
+  deleteTypeSample(id: ID!): DeleteTypeSampleResult!
+  updateArticle(
+    id: ID!
+    set: UpdateArticleSetInput
+  ): UpdateArticleResult!
+  updateArticleReviewer(
+    id: ID!
+    set: UpdateArticleReviewerSetInput
+  ): UpdateArticleReviewerResult!
+  updateAuthor(
+    id: ID!
+    set: UpdateAuthorSetInput
+  ): UpdateAuthorResult!
+  updatePageView(
+    id: ID!
+    set: UpdatePageViewSetInput
+  ): UpdatePageViewResult!
+  updateTag(
+    id: ID!
+    set: UpdateTagSetInput
+  ): UpdateTagResult!
+  updateTypeSample(
+    id: ID!
+    set: UpdateTypeSampleSetInput
+  ): UpdateTypeSampleResult!
+}
+
+interface MutationError {
+  message: String!
+}
+
+interface Node {
+  id: ID!
+}
+
+"An integer greater than or equal to zero."
+scalar NonNegativeInt
+
+type NotFoundError implements MutationError {
+  message: String!
+}
+
+enum OrderByPolicy {
+  ALLOW_NON_PREFIX
+  INDEX_PREFIX_ONLY
+}
+
+enum OrderDirection {
+  ASC
+  DESC
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type PageViews implements Node {
+  day: Date!
+  id: ID!
+  region: String!
+  views: BigInt!
+}
+
+type PageViewsAggregateFields {
+  avg: PageViewsAvgFields
+  count: Int!
+  countDistinct: PageViewsCountDistinctFields
+  max: PageViewsMaxFields
+  min: PageViewsMinFields
+  sum: PageViewsSumFields
+}
+
+type PageViewsAvgFields {
+  views: Float
+}
+
+type PageViewsConnection {
+  aggregate: PageViewsAggregateFields!
+  edges: [PageViewsEdge!]!
+  nodes: [PageViews!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type PageViewsCountDistinctFields {
+  day: Int!
+  region: Int!
+  views: Int!
+}
+
+type PageViewsEdge {
+  cursor: String!
+  node: PageViews!
+}
+
+type PageViewsMaxFields {
+  day: Date
+  region: String
+  views: BigInt
+}
+
+type PageViewsMinFields {
+  day: Date
+  region: String
+  views: BigInt
+}
+
+input PageViewsOrderByClauseInput {
+  day: OrderDirection
+  region: OrderDirection
+}
+
+type PageViewsSumFields {
+  views: Float
+}
+
+input PageViewsWhere {
+  AND: [PageViewsWhere!]
+  OR: [PageViewsWhere!]
+  day: DateFilter
+  region: StringFilter
+  views: BigIntFilter
+}
+
+type PermissionError implements MutationError {
+  message: String!
+}
+
+"VIEW"
+type PublishedArticles {
+  id: Int
+  publishedAt: DateTime
+  title: String
+}
+
+type Query {
+  article(id: ID!): Articles
+  articleReviewer(id: ID!): ArticleReviewers
+  articleReviewer_by_articleId_authorId(
+    articleId: Int!
+    authorId: Int!
+  ): ArticleReviewers
+  articleReviewers(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [ArticleReviewersOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: ArticleReviewersWhere
+  ): ArticleReviewersConnection!
+  article_by_databaseId(databaseId: Int!): Articles
+  articles(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [ArticlesOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: ArticlesWhere
+  ): ArticlesConnection!
+  author(id: ID!): Authors
+  author_by_databaseId(databaseId: Int!): Authors
+  author_by_email(email: String!): Authors
+  authors(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [AuthorsOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: AuthorsWhere
+  ): AuthorsConnection!
+  node(id: ID!): Node
+  pageView(id: ID!): PageViews
+  pageView_by_region_day(
+    day: Date!
+    region: String!
+  ): PageViews
+  pageViews(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [PageViewsOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: PageViewsWhere
+  ): PageViewsConnection!
+  searchArticlesByEmbeddingVector(
+    after: String
+    first: NonNegativeInt
+    metric: VectorDistanceMetric
+    vector: Vector!
+    where: ArticlesWhere
+  ): ArticlesEmbeddingVectorConnection!
+  searchTypeSamplesByVectorValueVector(
+    after: String
+    first: NonNegativeInt
+    metric: VectorDistanceMetric
+    vector: Vector!
+    where: TypeSamplesWhere
+  ): TypeSamplesVectorValueVectorConnection!
+  tag(id: ID!): Tags
+  tag_by_databaseId(databaseId: Int!): Tags
+  tag_by_name(name: String!): Tags
+  tags(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [TagsOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: TagsWhere
+  ): TagsConnection!
+  typeSample(id: ID!): TypeSamples
+  typeSample_by_databaseId(databaseId: Int!): TypeSamples
+  typeSamples(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [TypeSamplesOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: TypeSamplesWhere
+  ): TypeSamplesConnection!
+}
+
+input StringFilter {
+  eq: String
+  gt: String
+  gte: String
+  in: [String!]
+  isNull: Boolean
+  like: String
+  lt: String
+  lte: String
+  ne: String
+  notIn: [String!]
+  notLike: String
+}
+
+type Tags implements Node {
+  articles(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [ArticlesOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: ArticlesWhere
+  ): ArticlesConnection!
+  databaseId: Int!
+  id: ID!
+  name: String!
+}
+
+type TagsAggregateFields {
+  avg: TagsAvgFields
+  count: Int!
+  countDistinct: TagsCountDistinctFields
+  max: TagsMaxFields
+  min: TagsMinFields
+  sum: TagsSumFields
+}
+
+type TagsAvgFields {
+  databaseId: Float
+}
+
+type TagsConnection {
+  aggregate: TagsAggregateFields!
+  edges: [TagsEdge!]!
+  nodes: [Tags!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type TagsCountDistinctFields {
+  databaseId: Int!
+  name: Int!
+}
+
+type TagsEdge {
+  cursor: String!
+  node: Tags!
+}
+
+type TagsMaxFields {
+  databaseId: Int
+  name: String
+}
+
+type TagsMinFields {
+  databaseId: Int
+  name: String
+}
+
+input TagsOrderByClauseInput {
+  databaseId: OrderDirection
+  name: OrderDirection
+}
+
+input TagsScalarWhere {
+  AND: [TagsScalarWhere!]
+  OR: [TagsScalarWhere!]
+  databaseId: IntFilter
+  name: StringFilter
+}
+
+type TagsSumFields {
+  databaseId: Float
+}
+
+input TagsWhere {
+  AND: [TagsWhere!]
+  OR: [TagsWhere!]
+  articles: ArticlesWhereToManyRelationFilter
+  databaseId: IntFilter
+  name: StringFilter
+}
+
+input TagsWhereToManyRelationFilter {
+  none: TagsScalarWhere
+  some: TagsScalarWhere
+}
+
+"Time value serialized as HH:MM:SS[.fraction]. Supports TiDB TIME range -838:59:59.000000 to 838:59:59.000000."
+scalar Time
+
+input TimeFilter {
+  eq: Time
+  gt: Time
+  gte: Time
+  in: [Time!]
+  isNull: Boolean
+  lt: Time
+  lte: Time
+  ne: Time
+  notIn: [Time!]
+}
+
+enum TypeSampleEnumValue {
+  LARGE
+  SMALL
+}
+
+input TypeSampleEnumValueFilter {
+  eq: TypeSampleEnumValue
+  in: [TypeSampleEnumValue!]
+  isNull: Boolean
+  ne: TypeSampleEnumValue
+  notIn: [TypeSampleEnumValue!]
+}
+
+enum TypeSampleSetValue {
+  GREEN
+  RED
+}
+
+input TypeSampleSetValueSetFilter {
+  eq: [TypeSampleSetValue!]
+  has: TypeSampleSetValue
+  hasAllOf: [TypeSampleSetValue!]
+  hasAnyOf: [TypeSampleSetValue!]
+  hasNoneOf: [TypeSampleSetValue!]
+  isNull: Boolean
+  ne: [TypeSampleSetValue!]
+}
+
+type TypeSamples implements Node {
+  bigintValue: BigInt!
+  bytesValue: Bytes!
+  databaseId: Int!
+  dateValue: Date!
+  datetimeValue: DateTime!
+  decimalValue: Decimal!
+  enumValue: TypeSampleEnumValue!
+  externalId: UUID!
+  floatValue: Float!
+  id: ID!
+  intValue: Int!
+  isActive: Boolean!
+  jsonValue: JSON!
+  level: Int!
+  setValue: [TypeSampleSetValue!]!
+  stringValue: String!
+  timeValue: Time!
+  vectorValue: Vector!
+  yearValue: Year!
+}
+
+type TypeSamplesAggregateFields {
+  avg: TypeSamplesAvgFields
+  count: Int!
+  countDistinct: TypeSamplesCountDistinctFields
+  max: TypeSamplesMaxFields
+  min: TypeSamplesMinFields
+  sum: TypeSamplesSumFields
+}
+
+type TypeSamplesAvgFields {
+  bigintValue: Float
+  databaseId: Float
+  decimalValue: Float
+  floatValue: Float
+  intValue: Float
+  level: Float
+}
+
+type TypeSamplesConnection {
+  aggregate: TypeSamplesAggregateFields!
+  edges: [TypeSamplesEdge!]!
+  nodes: [TypeSamples!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type TypeSamplesCountDistinctFields {
+  bigintValue: Int!
+  bytesValue: Int!
+  databaseId: Int!
+  dateValue: Int!
+  datetimeValue: Int!
+  decimalValue: Int!
+  enumValue: Int!
+  externalId: Int!
+  floatValue: Int!
+  intValue: Int!
+  isActive: Int!
+  level: Int!
+  setValue: Int!
+  stringValue: Int!
+  timeValue: Int!
+  yearValue: Int!
+}
+
+type TypeSamplesEdge {
+  cursor: String!
+  node: TypeSamples!
+}
+
+type TypeSamplesMaxFields {
+  bigintValue: BigInt
+  bytesValue: Bytes
+  databaseId: Int
+  dateValue: Date
+  datetimeValue: DateTime
+  decimalValue: Decimal
+  enumValue: TypeSampleEnumValue
+  externalId: UUID
+  floatValue: Float
+  intValue: Int
+  isActive: Boolean
+  level: Int
+  setValue: [TypeSampleSetValue!]
+  stringValue: String
+  timeValue: Time
+  yearValue: Year
+}
+
+type TypeSamplesMinFields {
+  bigintValue: BigInt
+  bytesValue: Bytes
+  databaseId: Int
+  dateValue: Date
+  datetimeValue: DateTime
+  decimalValue: Decimal
+  enumValue: TypeSampleEnumValue
+  externalId: UUID
+  floatValue: Float
+  intValue: Int
+  isActive: Boolean
+  level: Int
+  setValue: [TypeSampleSetValue!]
+  stringValue: String
+  timeValue: Time
+  yearValue: Year
+}
+
+input TypeSamplesOrderByClauseInput {
+  databaseId: OrderDirection
+}
+
+type TypeSamplesSumFields {
+  bigintValue: Float
+  databaseId: Float
+  decimalValue: Float
+  floatValue: Float
+  intValue: Float
+  level: Float
+}
+
+type TypeSamplesVectorValueVectorConnection {
+  edges: [TypeSamplesVectorValueVectorEdge!]!
+  nodes: [TypeSamples!]!
+  pageInfo: PageInfo!
+}
+
+type TypeSamplesVectorValueVectorEdge {
+  cursor: String!
+  distance: Float!
+  node: TypeSamples!
+  rank: Int!
+}
+
+input TypeSamplesWhere {
+  AND: [TypeSamplesWhere!]
+  OR: [TypeSamplesWhere!]
+  bigintValue: BigIntFilter
+  bytesValue: BytesFilter
+  databaseId: IntFilter
+  dateValue: DateFilter
+  datetimeValue: DateTimeFilter
+  decimalValue: DecimalFilter
+  enumValue: TypeSampleEnumValueFilter
+  externalId: UUIDFilter
+  floatValue: FloatFilter
+  intValue: IntFilter
+  isActive: BooleanFilter
+  level: IntFilter
+  setValue: TypeSampleSetValueSetFilter
+  stringValue: StringFilter
+  timeValue: TimeFilter
+  yearValue: YearFilter
+}
+
+"UUID value serialized as lowercase canonical RFC4122 string."
+scalar UUID
+
+input UUIDFilter {
+  eq: UUID
+  in: [UUID!]
+  isNull: Boolean
+  ne: UUID
+  notIn: [UUID!]
+}
+
+union UpdateArticleResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateArticleSuccess
+
+union UpdateArticleReviewerResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateArticleReviewerSuccess
+
+input UpdateArticleReviewerSetInput {
+  verdict: String
+}
+
+type UpdateArticleReviewerSuccess {
+  articleReviewer: ArticleReviewers
+}
+
+input UpdateArticleSetInput {
+  authorId: Int
+  body: String
+  embedding: Vector
+  publishedAt: DateTime
+  title: String
+  wordCount: Int
+}
+
+type UpdateArticleSuccess {
+  article: Articles
+}
+
+union UpdateAuthorResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateAuthorSuccess
+
+input UpdateAuthorSetInput {
+  bio: String
+  displayName: String
+  "Address used to sign in."
+  email: String
+  tier: AuthorTier
+}
+
+type UpdateAuthorSuccess {
+  author: Authors
+}
+
+union UpdatePageViewResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdatePageViewSuccess
+
+input UpdatePageViewSetInput {
+  views: BigInt
+}
+
+type UpdatePageViewSuccess {
+  pageView: PageViews
+}
+
+union UpdateTagResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateTagSuccess
+
+input UpdateTagSetInput {
+  name: String
+}
+
+type UpdateTagSuccess {
+  tag: Tags
+}
+
+union UpdateTypeSampleResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateTypeSampleSuccess
+
+input UpdateTypeSampleSetInput {
+  bigintValue: BigInt
+  bytesValue: Bytes
+  dateValue: Date
+  datetimeValue: DateTime
+  decimalValue: Decimal
+  enumValue: TypeSampleEnumValue
+  externalId: UUID
+  floatValue: Float
+  intValue: Int
+  isActive: Boolean
+  jsonValue: JSON
+  level: Int
+  setValue: [TypeSampleSetValue!]
+  stringValue: String
+  timeValue: Time
+  vectorValue: Vector
+  yearValue: Year
+}
+
+type UpdateTypeSampleSuccess {
+  typeSample: TypeSamples
+}
+
+"Vector value represented as a list of finite floats."
+scalar Vector
+
+enum VectorDistanceMetric {
+  COSINE
+  L2
+}
+
+"Year value in YYYY format. Supports TiDB YEAR range 0000 to 2155."
+scalar Year
+
+input YearFilter {
+  eq: Year
+  gt: Year
+  gte: Year
+  in: [Year!]
+  isNull: Boolean
+  lt: Year
+  lte: Year
+  ne: Year
+  notIn: [Year!]
+}

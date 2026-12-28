@@ -1,0 +1,553 @@
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+"Reads the selected root field subtree from an exact TiDB historical snapshot."
+directive @asOf(
+  offsetSeconds: Int
+  time: DateTime
+) on FIELD
+
+"Marks an element of a GraphQL schema as no longer supported."
+directive @deprecated(
+  "Explains why this element was deprecated, usually also including a suggestion for how to access supported similar data. Formattedin [Markdown](https://daringfireball.net/projects/markdown/)."
+  reason: String = "No longer supported"
+) on ENUM_VALUE | FIELD_DEFINITION
+
+"Directs the executor to include this field or fragment only when the `if` argument is true."
+directive @include(
+  "Included when true."
+  if: Boolean!
+) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+"Directs the executor to skip this field or fragment when the `if` argument is true."
+directive @skip(
+  "Skipped when true."
+  if: Boolean!
+) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+type Catalog_Mutation {
+  createCatalog_Product(input: CreateCatalog_ProductInput!): CreateCatalog_ProductResult!
+  deleteCatalog_Product(id: ID!): DeleteCatalog_ProductResult!
+  updateCatalog_Product(
+    id: ID!
+    set: UpdateCatalog_ProductSetInput
+  ): UpdateCatalog_ProductResult!
+}
+
+type Catalog_Product implements Node {
+  databaseId: Int!
+  id: ID!
+  name: String!
+  orders(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [Sales_OrderOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: Sales_OrderWhere
+  ): Sales_OrderConnection!
+}
+
+type Catalog_ProductAggregateFields {
+  avg: Catalog_ProductAvgFields
+  count: Int!
+  countDistinct: Catalog_ProductCountDistinctFields
+  max: Catalog_ProductMaxFields
+  min: Catalog_ProductMinFields
+  sum: Catalog_ProductSumFields
+}
+
+type Catalog_ProductAvgFields {
+  databaseId: Float
+}
+
+type Catalog_ProductConnection {
+  aggregate: Catalog_ProductAggregateFields!
+  edges: [Catalog_ProductEdge!]!
+  nodes: [Catalog_Product!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type Catalog_ProductCountDistinctFields {
+  databaseId: Int!
+  name: Int!
+}
+
+type Catalog_ProductEdge {
+  cursor: String!
+  node: Catalog_Product!
+}
+
+type Catalog_ProductMaxFields {
+  databaseId: Int
+  name: String
+}
+
+type Catalog_ProductMinFields {
+  databaseId: Int
+  name: String
+}
+
+input Catalog_ProductOrderByClauseInput {
+  databaseId: OrderDirection
+}
+
+input Catalog_ProductScalarWhere {
+  AND: [Catalog_ProductScalarWhere!]
+  OR: [Catalog_ProductScalarWhere!]
+  databaseId: IntFilter
+  name: StringFilter
+}
+
+type Catalog_ProductSumFields {
+  databaseId: Float
+}
+
+input Catalog_ProductWhere {
+  AND: [Catalog_ProductWhere!]
+  OR: [Catalog_ProductWhere!]
+  databaseId: IntFilter
+  name: StringFilter
+  orders: Sales_OrderWhereToManyRelationFilter
+}
+
+input Catalog_ProductWhereToOneRelationFilter {
+  is: Catalog_ProductScalarWhere
+  isNull: Boolean
+}
+
+type Catalog_Query {
+  product(id: ID!): Catalog_Product
+  product_by_databaseId(databaseId: Int!): Catalog_Product
+  products(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [Catalog_ProductOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: Catalog_ProductWhere
+  ): Catalog_ProductConnection!
+}
+
+type ConflictError implements MutationError {
+  conflictingField: String
+  message: String!
+}
+
+input ConnectCatalog_ProductInput {
+  "Opaque node ID"
+  id: ID
+}
+
+input ConnectSales_CustomerInput {
+  "Opaque node ID"
+  id: ID
+}
+
+type ConstraintError implements MutationError {
+  message: String!
+}
+
+input CreateCatalog_ProductInput {
+  databaseId: Int
+  name: String!
+}
+
+union CreateCatalog_ProductResult = ConflictError | ConstraintError | CreateCatalog_ProductSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateCatalog_ProductSuccess {
+  catalog_Product: Catalog_Product!
+}
+
+input CreateSales_CustomerInput {
+  databaseId: Int
+  name: String!
+  "Inline-create orders within this mutation."
+  ordersCreate: [CreateSales_CustomerOrdersNestedInput!]
+}
+
+input CreateSales_CustomerOrdersNestedInput {
+  databaseId: Int
+  "Connect to an existing product by id or unique field."
+  productConnect: ConnectCatalog_ProductInput
+  productId: Int
+}
+
+union CreateSales_CustomerResult = ConflictError | ConstraintError | CreateSales_CustomerSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateSales_CustomerSuccess {
+  sales_Customer: Sales_Customer!
+}
+
+input CreateSales_OrderInput {
+  "Connect to an existing customer by id or unique field."
+  customerConnect: ConnectSales_CustomerInput
+  customerId: Int
+  databaseId: Int
+  "Connect to an existing product by id or unique field."
+  productConnect: ConnectCatalog_ProductInput
+  productId: Int
+}
+
+union CreateSales_OrderResult = ConflictError | ConstraintError | CreateSales_OrderSuccess | InputValidationError | InternalError | PermissionError
+
+type CreateSales_OrderSuccess {
+  sales_Order: Sales_Order!
+}
+
+union DeleteCatalog_ProductResult = ConstraintError | DeleteCatalog_ProductSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteCatalog_ProductSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+union DeleteSales_CustomerResult = ConstraintError | DeleteSales_CustomerSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteSales_CustomerSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+union DeleteSales_OrderResult = ConstraintError | DeleteSales_OrderSuccess | InputValidationError | InternalError | NotFoundError | PermissionError
+
+type DeleteSales_OrderSuccess {
+  databaseId: Int!
+  id: ID!
+}
+
+type InputValidationError implements MutationError {
+  field: String
+  message: String!
+}
+
+input IntFilter {
+  eq: Int
+  gt: Int
+  gte: Int
+  in: [Int!]
+  isNull: Boolean
+  lt: Int
+  lte: Int
+  ne: Int
+  notIn: [Int!]
+}
+
+type InternalError implements MutationError {
+  message: String!
+}
+
+type Mutation {
+  "Mutations for the catalog database namespace."
+  catalog: Catalog_Mutation!
+  "Mutations for the sales database namespace."
+  sales: Sales_Mutation!
+}
+
+interface MutationError {
+  message: String!
+}
+
+interface Node {
+  id: ID!
+}
+
+"An integer greater than or equal to zero."
+scalar NonNegativeInt
+
+type NotFoundError implements MutationError {
+  message: String!
+}
+
+enum OrderByPolicy {
+  ALLOW_NON_PREFIX
+  INDEX_PREFIX_ONLY
+}
+
+enum OrderDirection {
+  ASC
+  DESC
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type PermissionError implements MutationError {
+  message: String!
+}
+
+type Query {
+  "Queries for the catalog database namespace."
+  catalog: Catalog_Query!
+  node(id: ID!): Node
+  "Queries for the sales database namespace."
+  sales: Sales_Query!
+}
+
+type Sales_Customer implements Node {
+  databaseId: Int!
+  id: ID!
+  name: String!
+  orders(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [Sales_OrderOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: Sales_OrderWhere
+  ): Sales_OrderConnection!
+}
+
+type Sales_CustomerAggregateFields {
+  avg: Sales_CustomerAvgFields
+  count: Int!
+  countDistinct: Sales_CustomerCountDistinctFields
+  max: Sales_CustomerMaxFields
+  min: Sales_CustomerMinFields
+  sum: Sales_CustomerSumFields
+}
+
+type Sales_CustomerAvgFields {
+  databaseId: Float
+}
+
+type Sales_CustomerConnection {
+  aggregate: Sales_CustomerAggregateFields!
+  edges: [Sales_CustomerEdge!]!
+  nodes: [Sales_Customer!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type Sales_CustomerCountDistinctFields {
+  databaseId: Int!
+  name: Int!
+}
+
+type Sales_CustomerEdge {
+  cursor: String!
+  node: Sales_Customer!
+}
+
+type Sales_CustomerMaxFields {
+  databaseId: Int
+  name: String
+}
+
+type Sales_CustomerMinFields {
+  databaseId: Int
+  name: String
+}
+
+input Sales_CustomerOrderByClauseInput {
+  databaseId: OrderDirection
+}
+
+input Sales_CustomerScalarWhere {
+  AND: [Sales_CustomerScalarWhere!]
+  OR: [Sales_CustomerScalarWhere!]
+  databaseId: IntFilter
+  name: StringFilter
+}
+
+type Sales_CustomerSumFields {
+  databaseId: Float
+}
+
+input Sales_CustomerWhere {
+  AND: [Sales_CustomerWhere!]
+  OR: [Sales_CustomerWhere!]
+  databaseId: IntFilter
+  name: StringFilter
+  orders: Sales_OrderWhereToManyRelationFilter
+}
+
+input Sales_CustomerWhereToOneRelationFilter {
+  is: Sales_CustomerScalarWhere
+  isNull: Boolean
+}
+
+type Sales_Mutation {
+  createSales_Customer(input: CreateSales_CustomerInput!): CreateSales_CustomerResult!
+  createSales_Order(input: CreateSales_OrderInput!): CreateSales_OrderResult!
+  deleteSales_Customer(id: ID!): DeleteSales_CustomerResult!
+  deleteSales_Order(id: ID!): DeleteSales_OrderResult!
+  updateSales_Customer(
+    id: ID!
+    set: UpdateSales_CustomerSetInput
+  ): UpdateSales_CustomerResult!
+  updateSales_Order(
+    id: ID!
+    set: UpdateSales_OrderSetInput
+  ): UpdateSales_OrderResult!
+}
+
+type Sales_Order implements Node {
+  customer: Sales_Customer
+  customerId: Int!
+  databaseId: Int!
+  id: ID!
+  product: Catalog_Product
+  productId: Int!
+}
+
+type Sales_OrderAggregateFields {
+  avg: Sales_OrderAvgFields
+  count: Int!
+  countDistinct: Sales_OrderCountDistinctFields
+  max: Sales_OrderMaxFields
+  min: Sales_OrderMinFields
+  sum: Sales_OrderSumFields
+}
+
+type Sales_OrderAvgFields {
+  customerId: Float
+  databaseId: Float
+  productId: Float
+}
+
+type Sales_OrderConnection {
+  aggregate: Sales_OrderAggregateFields!
+  edges: [Sales_OrderEdge!]!
+  nodes: [Sales_Order!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type Sales_OrderCountDistinctFields {
+  customerId: Int!
+  databaseId: Int!
+  productId: Int!
+}
+
+type Sales_OrderEdge {
+  cursor: String!
+  node: Sales_Order!
+}
+
+type Sales_OrderMaxFields {
+  customerId: Int
+  databaseId: Int
+  productId: Int
+}
+
+type Sales_OrderMinFields {
+  customerId: Int
+  databaseId: Int
+  productId: Int
+}
+
+input Sales_OrderOrderByClauseInput {
+  customerId: OrderDirection
+  databaseId: OrderDirection
+  productId: OrderDirection
+}
+
+input Sales_OrderScalarWhere {
+  AND: [Sales_OrderScalarWhere!]
+  OR: [Sales_OrderScalarWhere!]
+  customerId: IntFilter
+  databaseId: IntFilter
+  productId: IntFilter
+}
+
+type Sales_OrderSumFields {
+  customerId: Float
+  databaseId: Float
+  productId: Float
+}
+
+input Sales_OrderWhere {
+  AND: [Sales_OrderWhere!]
+  OR: [Sales_OrderWhere!]
+  customer: Sales_CustomerWhereToOneRelationFilter
+  customerId: IntFilter
+  databaseId: IntFilter
+  product: Catalog_ProductWhereToOneRelationFilter
+  productId: IntFilter
+}
+
+input Sales_OrderWhereToManyRelationFilter {
+  none: Sales_OrderScalarWhere
+  some: Sales_OrderScalarWhere
+}
+
+type Sales_Query {
+  customer(id: ID!): Sales_Customer
+  customer_by_databaseId(databaseId: Int!): Sales_Customer
+  customers(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [Sales_CustomerOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: Sales_CustomerWhere
+  ): Sales_CustomerConnection!
+  order(id: ID!): Sales_Order
+  order_by_databaseId(databaseId: Int!): Sales_Order
+  orders(
+    after: String
+    before: String
+    first: NonNegativeInt
+    last: NonNegativeInt
+    orderBy: [Sales_OrderOrderByClauseInput!]
+    orderByPolicy: OrderByPolicy
+    where: Sales_OrderWhere
+  ): Sales_OrderConnection!
+}
+
+input StringFilter {
+  eq: String
+  gt: String
+  gte: String
+  in: [String!]
+  isNull: Boolean
+  like: String
+  lt: String
+  lte: String
+  ne: String
+  notIn: [String!]
+  notLike: String
+}
+
+union UpdateCatalog_ProductResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateCatalog_ProductSuccess
+
+input UpdateCatalog_ProductSetInput {
+  name: String
+}
+
+type UpdateCatalog_ProductSuccess {
+  catalog_Product: Catalog_Product
+}
+
+union UpdateSales_CustomerResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateSales_CustomerSuccess
+
+input UpdateSales_CustomerSetInput {
+  name: String
+}
+
+type UpdateSales_CustomerSuccess {
+  sales_Customer: Sales_Customer
+}
+
+union UpdateSales_OrderResult = ConflictError | ConstraintError | InputValidationError | InternalError | PermissionError | UpdateSales_OrderSuccess
+
+input UpdateSales_OrderSetInput {
+  customerId: Int
+  productId: Int
+}
+
+type UpdateSales_OrderSuccess {
+  sales_Order: Sales_Order
+}

@@ -71,6 +71,27 @@ The `internal/testutil/tidbcloud` package provides utilities for integration tes
 
 Some integration tests create multiple temporary databases in the same test run to exercise multi-database configuration, namespace wrappers, cross-database relationships, and schema refresh behavior.
 
+## GraphQL Schema Snapshots
+
+[`schema_snapshot_test.go`](./integration/schema_snapshot_test.go) builds the GraphQL schema for two small
+databases and compares all of it with the files in `tests/integration/testdata/`:
+
+- `schema_single_database.graphql`: one database, from `tests/fixtures/schema_snapshot_schema.sql`
+- `schema_namespaced.graphql`: two databases with namespaces and a foreign key between them
+
+If one fails, the generated API has changed. The failure lists the lines that differ.
+
+- **You didn't mean to change the API:** fix the code, not the snapshot.
+- **You did:** run `just update-schema-snapshot`, read the diff, and commit it with your change. A public
+  API change is High risk (see [`.ai/README.md`](../.ai/README.md)). If it could break existing clients, the
+  PR title needs a `!`.
+
+Everything is sorted by name, so the order in the file isn't the order clients see. The snapshots are made
+with TiDB v8.5.5, the version CI uses. Other versions may describe the same tables differently.
+
+The snapshots cover the shape of the API only. How values are encoded, what queries return and what each
+role can see need their own tests.
+
 ## Snapshot Read Integration Tests
 
 The `@asOf` integration tests in [`tests/integration/asof_test.go`](./integration/asof_test.go) require a TiDB environment backed by TiKV/PD so historical snapshot reads are available.

@@ -59,7 +59,7 @@ Common GraphQL span attributes:
 - `graphql.operation.requested_name`: operation name requested by the client payload (if present).
 - `graphql.operation.name`: resolved operation name selected from the parsed document.
 - `graphql.operation.type`: `query`, `mutation`, or `subscription` when operation selection succeeds.
-- `graphql.operation.hash`: deterministic hash of canonical selected operation + dependent fragments.
+- `graphql.operation.hash`: SHA-256 hash of the selected operation and the fragments it uses. Formatting and comments that leave the parsed operation unchanged don't change it, and neither do unused fragments or other operations in the document. An operation that uses an undefined fragment has no hash. Values can change between server versions, so update any saved search that filters on a specific hash after upgrading.
 - `graphql.document.size_bytes`: size of the GraphQL document text in bytes.
 - `graphql.query.field_count`, `graphql.query.depth`, `graphql.query.variable_count`: query-shape metadata.
 - `auth.role`: active request role when role schemas are enabled.

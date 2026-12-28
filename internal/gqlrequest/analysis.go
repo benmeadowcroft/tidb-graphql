@@ -29,15 +29,14 @@ type Analysis struct {
 	SelectionDepth int
 	VariableCount  int
 
-	CanonicalOperation string
-	OperationHash      string
-	ValidationTime     time.Time
+	OperationHash  string
+	ValidationTime time.Time
 
 	DecodeError     error
 	ParseError      error
 	SelectionError  error
 	ValidationError error
-	CanonicalizeErr error
+	HashError       error
 }
 
 // AnalyzeRequest decodes and analyzes a GraphQL request payload.
@@ -106,12 +105,11 @@ func AnalyzeEnvelope(env Envelope) *Analysis {
 	analysis.FieldCount = fields
 	analysis.SelectionDepth = depth
 
-	canonical, hash, canonicalErr := canonicalOperationAndHash(op, analysis.Fragments)
-	if canonicalErr != nil {
-		analysis.CanonicalizeErr = canonicalErr
+	hash, hashErr := operationHash(env.Query, doc, op, analysis.Fragments)
+	if hashErr != nil {
+		analysis.HashError = hashErr
 		return analysis
 	}
-	analysis.CanonicalOperation = canonical
 	analysis.OperationHash = hash
 
 	return analysis

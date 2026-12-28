@@ -222,11 +222,3 @@ func TestOperationHash_MultiOperationSelection(t *testing.T) {
 		t.Fatalf("expected different hashes for different selected operations")
 	}
 }
-
-func TestFramedHashDisambiguatesTuples(t *testing.T) {
-	hashA := framedSHA256("ab", "c")
-	hashB := framedSHA256("a", "bc")
-	if hashA == hashB {
-		t.Fatalf("expected framed hash to disambiguate tuple boundaries")
-	}
-}

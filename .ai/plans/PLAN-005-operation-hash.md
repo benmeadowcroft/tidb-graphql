@@ -1,6 +1,6 @@
 # PLAN-005: Compute the operation hash from lexer tokens
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: High (resource limits)
 Last updated: 2026-12-28 (UTC)
@@ -110,7 +110,7 @@ patch. Ben chose this title, and to start the release by hand after merging, on 
 
 ## Outcome
 
-Implemented on 2026-12-28 and code reviewed. Not yet released.
+Implemented and code reviewed on 2026-12-28. GitHub Releases shows which version includes it.
 
 Passed locally, on an Apple silicon Mac with Go 1.26.12:
 

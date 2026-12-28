@@ -32,12 +32,16 @@ Renewing the static token retains manual rotation. Using GITHUB_TOKEN risks supp
 - Parse YAML, compare workflow name, triggers, concurrency, pins and release inputs with main, verify token wiring and removal of the old workflow reference. Run actionlint if installed and git diff --check.
 - Require all applicable final PR checks including integration. After merge verify the new main run authenticates. Check PR CI and v-tag builds when the next eligible release occurs. A docs-only push may produce no release.
 
+Local YAML comparison with 52cc331 passed, including token wiring, action pins and unchanged triggers and inputs. git diff --check passed. actionlint was unavailable.
+
 ## Reviews
 
 2026-12-28, independent Codex plan review of 65265d71f729982aa2e739331650d4cf3a3bb92d (sandbox prevents external Claude review). Accepted P3 to verify workflow name for auto-release. No blockers.
 
 2026-12-28, Ben approved plan blob 52c82c995e78f103f478d368428135e0f7984b38 in the Codex conversation.
 
+2026-12-28, independent Codex code review of 52cc331853fcd985cff886f32c0cb95da58d7bc2...e7e1d3c48becb0e8066b05a86118ad146b8732fd (sandbox prevents external Claude review). No findings.
+
 ## Outcome
 
-Pending.
+Implemented and reviewed locally. Push, PR checks and post-merge validation remain pending.

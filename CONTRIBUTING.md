@@ -19,6 +19,12 @@ CI runs these checks on every PR:
 To run them locally before you push, use `just fmt tidy vet lint test-race`.
 For the integration tests, see [tests/README.md](tests/README.md).
 
+## Planning
+
+Coding agents working in this repository write a plan and have it reviewed before making non-trivial
+changes; see [.ai/README.md](.ai/README.md). If you're contributing from outside, you don't need to
+write one.
+
 ## Commit messages and PR titles
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).

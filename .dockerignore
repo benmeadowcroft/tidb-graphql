@@ -5,6 +5,7 @@ bin/
 .git/
 .vscode/
 .idea/
+.ai/
 docs/
 tests/
 *.pem

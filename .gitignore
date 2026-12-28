@@ -60,3 +60,6 @@ tidb-graphql.local.yaml
 tidb-graphql.local.yml
 tidb-graphql.cloud.yaml
 tidb-graphql.cloud.yml
+
+# Private notes on vulnerabilities that aren't fixed yet (see .ai/README.md)
+.ai/private/

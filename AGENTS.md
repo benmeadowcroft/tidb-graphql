@@ -2,6 +2,24 @@
 
 Guidance for any coding agent (Claude, Codex, etc.) working in this repository.
 
+## Planning and review
+
+Plan before you code. Read [.ai/README.md](.ai/README.md) before starting any change that isn't Light.
+
+- **Light** (docs, comments, added tests, routine dependency updates, small fixes with an obvious
+  cause): no plan needed.
+- **Normal** (other features, fixes, refactors and major dependency upgrades): write a plan in
+  `.ai/plans/`, have a different agent review it, and get Ben's explicit approval **before
+  implementing**. A request to build something is not approval of a plan.
+- **High** (anything that could affect access control, SQL safety, transactions, connection isolation,
+  query limits, schema snapshots, the public GraphQL API, secure defaults, or CI and release trust,
+  however small): as Normal, plus an independent code review before merging.
+
+When unsure, use the higher tier.
+
+If you find a vulnerability, tell Ben directly and keep the details out of plans, commits, PRs and
+issues. Fixing one has its own rules: see [Vulnerabilities](.ai/README.md#vulnerabilities).
+
 ## Commit messages
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).

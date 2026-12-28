@@ -136,6 +136,17 @@ test-integration:
     echo "Running integration tests..."
     go test -v -tags=integration ./tests/integration/...
 
+# Rewrite the GraphQL schema snapshots (needs a TiDB database, like test-integration)
+update-schema-snapshot:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${TIDB_HOST:-}" ] || [ -z "${TIDB_USER:-}" ] || [ -z "${TIDB_PASSWORD:-}" ]; then
+        echo "Error: TIDB_HOST, TIDB_USER and TIDB_PASSWORD must be set (see tests/README.md)."
+        exit 1
+    fi
+    UPDATE_SCHEMA_SNAPSHOT=1 go test -v -count=1 -tags=integration ./tests/integration -run '^TestSchemaSnapshot_'
+    git status --short -- tests/integration/testdata
+
 # Run one package's tests verbosely:  just test-pkg internal/planner
 test-pkg pkg:
     go test ./{{ pkg }}/ -v

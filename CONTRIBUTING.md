@@ -87,6 +87,12 @@ together. Minor and patch updates are queued for auto-merge by
 required checks pass; major updates need a manual review. Security updates are
 grouped into their own PR so they aren't held up by routine updates.
 
+That workflow runs on `pull_request_target`, which GitHub blocks in public repositories by default.
+An Actions policy named `Dependabot auto-merge` (**Settings → Actions → Policies**) allows the event
+for that workflow file only. If the policy is removed or the file is renamed, the workflow fails to
+start and updates have to be merged by hand. The workflow has access to secrets, so it must never
+check out or run a PR's code.
+
 [go-toolchain.yml](.github/workflows/go-toolchain.yml) checks weekly for a new Go
 patch release and opens a `fix(deps)` PR bumping the `toolchain` line in `go.mod`.
 
@@ -94,7 +100,9 @@ Auto-merge, toolchain PRs and release-please use GitHub App installation tokens 
 and PRs made with the default `GITHUB_TOKEN` don't trigger other workflows (CI,
 release-please, the image build). The app's client ID and private key are stored
 as `DEPS_BOT_CLIENT_ID` and `DEPS_BOT_PRIVATE_KEY` in both the Actions secrets and
-the Dependabot secrets, since Dependabot-triggered workflows can only read the latter.
+the Dependabot secrets. The workflows that use them now all read the Actions secrets. The Dependabot
+copies are only for workflows that Dependabot starts with other events, such as `pull_request`, so
+change both together.
 Release-please requests write access to contents, issues and pull requests for this repository
 to maintain release PRs and labels, create tags and publish releases.
 

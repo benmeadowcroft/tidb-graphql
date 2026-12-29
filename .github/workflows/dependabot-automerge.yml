@@ -1,5 +1,9 @@
 name: Dependabot auto-merge
 
+# GitHub blocks this event in public repositories by default. The repository's
+# "Dependabot auto-merge" Actions policy allows it for this file only; see
+# "Dependency updates" in CONTRIBUTING.md. The event runs this file from main with
+# access to secrets, so never check out or run a PR's code here.
 on: pull_request_target
 
 permissions:
@@ -15,7 +19,8 @@ jobs:
 
       # Merges made with the default GITHUB_TOKEN don't trigger other workflows,
       # so use the GitHub App token so release-please and the image build run.
-      # Must be stored as Dependabot secrets, not just Actions secrets.
+      # With pull_request_target, these come from the Actions secrets. Most other
+      # events started by Dependabot get only the Dependabot secrets.
       - id: app-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
         with:

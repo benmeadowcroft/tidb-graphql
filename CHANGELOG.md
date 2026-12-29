@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.13.0](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.11...v0.13.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* return complete results and limit whole queries ([#77](https://github.com/benmeadowcroft/tidb-graphql/issues/77))
+* Requests now have size limits, and operations have default limits on rows and complexity. Review graphql_max_depth, graphql_max_rows and graphql_max_complexity if you set them, because they now cover the whole operation. Conflicting copies of a field are errors. GraphQL requests that are refused now have a 4xx status instead of 200 and no data. Their content type can be application/graphql-response+json, depending on the Accept header. Mutations can't be sent by GET, and a POST body needs a supported Content-Type. Requests are refused if they have a query in both the URL and the body, a repeated part, a part of the wrong type or a malformed URL. Opening GraphiQL or Playground no longer runs the query in its URL. Validation stops after 100 errors.
+
+### Bug Fixes
+
+* apply asOf to everything in a namespace ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+* handle each GraphQL request in one place ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+* limit the cost of a whole GraphQL operation ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+* reduce request overhead for large queries ([#72](https://github.com/benmeadowcroft/tidb-graphql/issues/72)) ([81e7d53](https://github.com/benmeadowcroft/tidb-graphql/commit/81e7d53c984580b48302f08c6c93acdc9778ce3d))
+* return complete results and limit whole queries ([#77](https://github.com/benmeadowcroft/tidb-graphql/issues/77)) ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+* return every column when a field is repeated ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+* return the right rows for every related field ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+* use the standard HTTP statuses for GraphQL requests ([dd29cd4](https://github.com/benmeadowcroft/tidb-graphql/commit/dd29cd47edcca719e9254231dd6967f0ba99d87a))
+
 ## [0.12.11](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.10...v0.12.11) (2026-12-16)
 
 

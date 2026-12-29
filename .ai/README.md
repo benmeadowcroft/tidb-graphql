@@ -216,5 +216,6 @@ For every review:
     title needs `!`.
   - Can untrusted PR content run with credentials in a workflow?
   - Which tests prove the change? `TestAsOf*` integration tests skip without TiKV/PD, including in CI,
-    so historical-read changes need a recorded run with `-count=1` in which they passed and did not skip.
+    so historical-read changes need a recorded run of `just test-integration-local-full`, or another
+    run with `-count=1` in which they passed and did not skip.
   - Are the reference docs and example config updated?

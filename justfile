@@ -118,14 +118,19 @@ test-unit:
     go test -short -v ./internal/...
 
 # Run integration tests with a disposable local TiDB (macOS or Linux)
-test-integration-local:
+test-integration-local: _test-integration-local
+
+# As above, but with TiKV and PD, so nothing is skipped (needs about 4 GB of memory)
+test-integration-local-full: (_test-integration-local "--full")
+
+_test-integration-local *args:
     #!/usr/bin/env bash
     set -euo pipefail
     export CONTAINER_TOOL={{quote(CONTAINER_TOOL)}}
     unset GOFLAGS
     export GOENV=off
     go build -o bin/test-integration-local ./scripts/test-integration-local
-    exec ./bin/test-integration-local
+    exec ./bin/test-integration-local {{args}}
 
 # Run integration tests (requires TiDB credentials via env or .env.test)
 test-integration:

@@ -26,15 +26,17 @@ Unit tests are located in `internal/*/` directories alongside the source code.
 On macOS or Linux, start your local container engine and run:
 
 ```bash
-just test-integration-local
+just test-integration-local       # TiDB alone, as in CI
+just test-integration-local-full  # with TiKV and PD, so @asOf is tested too
 ```
 
-Each run uses a fresh standalone TiDB and removes it afterwards. No `.env.test` is needed.
-Only `TestAsOf*` should skip. Run one suite at a time because the HTTP tests use fixed ports.
+Each run uses a fresh TiDB and removes it afterwards. No `.env.test` is needed. With TiDB alone, only
+`TestAsOf*` should skip. The full stack skips nothing, but needs about 4 GB of memory. Run one suite at
+a time because the HTTP tests use fixed ports.
 
 For a self-managed test cluster or TiDB Cloud, follow the
 [integration setup guide](../docs/how-to/integration-tests.md) to configure `.env.test` and run
-`just test-integration`. Use this route with TiKV/PD for historical reads.
+`just test-integration`.
 
 ### In CI
 
@@ -91,7 +93,7 @@ Lightweight or single-process TiDB environments can lack the `tikv_gc_safe_point
 
 TiDB Cloud Starter and TiDB Cloud Zero support snapshot reads but deny `SELECT` on `mysql.tidb`. The probe treats that denial as "unknown" and goes on to try `@@tidb_snapshot` directly, so the `@asOf` tests can run there.
 
-For full `@asOf` coverage, use TiDB Cloud or a complete TiDB topology such as the Kubernetes example or another deployment that includes TiDB, PD, and TiKV.
+For full `@asOf` coverage, use `just test-integration-local-full`, TiDB Cloud or a complete TiDB topology such as the Kubernetes example or another deployment that includes TiDB, PD, and TiKV.
 
 To run only the snapshot integration coverage:
 

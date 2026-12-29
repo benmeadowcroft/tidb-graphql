@@ -53,19 +53,23 @@ func TestParsePort(t *testing.T) {
 
 func TestCounts(t *testing.T) {
 	for _, tc := range []struct {
-		output string
-		ok     bool
+		output       string
+		single, full bool // whether each mode accepts it
 	}{
-		{"PASS\n", false},
-		{"    --- PASS: TestA/sub\n--- SKIP: TestAsOfOne\n", false},
-		{"--- PASS: TestA\n--- SKIP: TestB\n", false},
-		{"--- PASS: TestA\n--- SKIP: TestAsOfOne (0.00s)\n    --- SKIP: TestA/sub\n", true},
+		{"PASS\n", false, false},
+		{"    --- PASS: TestA/sub\n--- SKIP: TestAsOfOne\n", false, false},
+		{"--- PASS: TestA\n--- SKIP: TestB\n", false, false},
+		{"--- PASS: TestA\n--- SKIP: TestAsOfOne (0.00s)\n    --- SKIP: TestA/sub\n", true, false},
+		{"--- PASS: TestAsOfOne (0.00s)\n--- SKIP: TestAsOfTwo (0.00s)\n", true, false},
+		{"--- PASS: TestAsOfOne (0.00s)\n--- SKIP: TestB\n", false, false},
+		{"--- PASS: TestA\n", true, false},
+		{"--- PASS: TestA\n--- PASS: TestAsOfOne (0.00s)\n", true, true},
 	} {
 		var c counts
 		for i := range tc.output {
 			_, _ = c.Write([]byte{tc.output[i]})
 		}
-		if (c.check() == nil) != tc.ok {
+		if (c.check(false) == nil) != tc.single || (c.check(true) == nil) != tc.full {
 			t.Errorf("wrong result for %q: %+v", tc.output, c)
 		}
 	}
@@ -102,13 +106,13 @@ func TestStopGroupAfterLeaderExit(t *testing.T) {
 	}
 }
 
-func TestInitMount(t *testing.T) {
+func TestMount(t *testing.T) {
 	for tool, want := range map[engine]string{
 		"docker":          "/tmp/init.sql:/init.sql:ro,Z",
 		"/usr/bin/podman": "/tmp/init.sql:/init.sql:ro,Z",
 		"nerdctl":         "/tmp/init.sql:/init.sql:ro",
 	} {
-		if got := tool.initMount("/tmp/init.sql"); got != want {
+		if got := tool.mount("/tmp/init.sql", "/init.sql"); got != want {
 			t.Errorf("%s mount: got %s, want %s", tool, got, want)
 		}
 	}
@@ -118,6 +122,7 @@ func TestInitMount(t *testing.T) {
 // the test runner. A second signal during removal must not interrupt cleanup.
 func TestInterruptedCleanup(t *testing.T) {
 	if os.Getenv("PLAN006_TEST_CHILD") == "1" {
+		os.Args = os.Args[:1]
 		main()
 		return
 	}

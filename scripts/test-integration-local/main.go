@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Command test-integration-local owns one disposable TiDB for one test run.
+// Command test-integration-local owns one disposable TiDB for one test run. With --full, TiDB has its own TiKV and PD.
 package main
 
 import (
@@ -24,12 +24,12 @@ import (
 	"github.com/go-sql-driver/mysql"
 )
 
-const (
-	image = "docker.io/pingcap/tidb:v8.5.5" // Match the integration job in container-and-platforms.yml.
-	label = "tidb-graphql.integration=true"
-)
-
 func main() {
+	full, err := parseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Local integration:", err)
+		os.Exit(2)
+	}
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
 	// Keep catching signals throughout cleanup even if the parent exits first.
 	ctx, cancel := context.WithCancel(signals)
@@ -47,7 +47,7 @@ func main() {
 			}
 		}
 	}(os.Getppid())
-	err := run(ctx, os.Getenv("CONTAINER_TOOL"))
+	err = run(ctx, os.Getenv("CONTAINER_TOOL"), full)
 	if ctx.Err() != nil {
 		if _, e := os.Stat("bin/tidb-graphql-test"); e == nil {
 			fmt.Fprintln(os.Stderr, "Interrupted: check leftover bin/tidb-graphql-test before removing it.")
@@ -63,6 +63,16 @@ func main() {
 		os.Exit(1)
 	}
 	stop()
+}
+
+func parseArgs(args []string) (full bool, err error) {
+	switch {
+	case len(args) == 0:
+		return false, nil
+	case len(args) == 1 && args[0] == "--full":
+		return true, nil
+	}
+	return false, fmt.Errorf("expected --full or nothing, got %q", args)
 }
 
 // Keep draining CLI warnings even if the caller closes stderr. Passing the
@@ -88,8 +98,8 @@ func (e engine) command(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), err
 }
 
-func (e engine) initMount(file string) string {
-	mount := file + ":/init.sql:ro"
+func (e engine) mount(file, target string) string {
+	mount := file + ":" + target + ":ro"
 	switch filepath.Base(string(e)) {
 	case "docker", "podman":
 		// Relabel only this run's file for private SELinux access.
@@ -98,7 +108,7 @@ func (e engine) initMount(file string) string {
 	return mount
 }
 
-func run(ctx context.Context, tool string) (err error) {
+func run(ctx context.Context, tool string, full bool) (err error) {
 	if tool == "" {
 		return errors.New("no container engine found (install nerdctl, docker or podman)")
 	}
@@ -121,61 +131,52 @@ func run(ctx context.Context, tool string) (err error) {
 	var key [24]byte
 	rand.Read(key[:])
 	password := hex.EncodeToString(key[:])
-	file := filepath.Join(dir, "init.sql")
-	if err = os.WriteFile(file, []byte("ALTER USER 'root'@'%' IDENTIFIED BY '"+password+"';\n"), 0600); err != nil {
-		return err
+	files := map[string]string{"init.sql": "ALTER USER 'root'@'%' IDENTIFIED BY '" + password + "';\n"}
+	if full {
+		files["tikv.toml"] = tikvConfig
 	}
-	// A remapped container UID must be able to read the individual bind-mounted
-	// file. Its 0700 parent keeps it private on the host, even with a strict umask.
-	if err = os.Chmod(file, 0444); err != nil {
-		return err
-	}
-	if _, err = e.command(ctx, "image", "inspect", image); err != nil {
-		if _, err = e.command(ctx, "pull", image); err != nil {
+	for name, content := range files {
+		file := filepath.Join(dir, name)
+		if err = os.WriteFile(file, []byte(content), 0600); err != nil {
+			return err
+		}
+		// A remapped container UID must be able to read the individual bind-mounted
+		// file. Its 0700 parent keeps it private on the host, even with a strict umask.
+		if err = os.Chmod(file, 0444); err != nil {
 			return err
 		}
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	// Do not interrupt create between allocation and receipt of the ID.
-	create, cancel := context.WithTimeout(context.Background(), time.Minute)
-	id, err := e.command(create, "create", "--label", label, "-p", "127.0.0.1::4000", "-v", e.initMount(file), image, "--initialize-sql-file=/init.sql")
-	cancel()
-	if b, decodeErr := hex.DecodeString(id); decodeErr != nil || len(b) != 32 {
-		return errors.Join(err, fmt.Errorf("create returned no full ID. Check for leftovers with %s ps -a --filter label=%s", tool, label))
-	}
-	defer func() {
-		cleanup, done := context.WithTimeout(context.Background(), 30*time.Second)
-		defer done()
-		if _, failure := e.command(cleanup, "rm", "-fv", id); failure != nil {
-			err = errors.Join(err, fmt.Errorf("cleanup of %s failed: %w", id, failure))
+	specs := e.specs(dir, full)
+	for _, spec := range specs {
+		if _, err = e.command(ctx, "image", "inspect", spec.image); err != nil {
+			fmt.Println("Pulling", spec.image)
+			if _, err = e.command(ctx, "pull", spec.image); err != nil {
+				return err
+			}
 		}
-	}()
-	if err != nil {
+	}
+	rand.Read(key[:])
+	s := &stack{engine: e, runLabel: "tidb-graphql.integration.run=" + hex.EncodeToString(key[:8])}
+	defer func() { err = errors.Join(err, s.remove()) }()
+	if err = s.start(ctx, specs); err != nil {
 		return err
 	}
-	if _, err = fmt.Println("Local TiDB container", id); err != nil {
-		return fmt.Errorf("report container: %w", err)
-	}
-	var port string
-	if _, err = e.command(ctx, "start", id); err == nil {
-		port, err = e.ready(ctx, id, password)
-	}
+	port, err := s.ready(ctx, password, full)
 	if err != nil {
-		if ctx.Err() == nil {
-			logs, done := context.WithTimeout(ctx, 5*time.Second)
-			tail, logErr := e.command(logs, "logs", "--tail", "20", id)
-			done()
-			fmt.Fprintln(os.Stderr, tail)
-			err = errors.Join(err, logErr)
-		}
-		return fmt.Errorf("wait for TiDB: %w", err)
+		return fmt.Errorf("wait for TiDB: %w", s.explain(ctx, err, true))
 	}
 	if _, err = fmt.Println("Local TiDB ready on 127.0.0.1:" + port); err != nil {
 		return fmt.Errorf("report readiness: %w", err)
 	}
-	return suite(ctx, testEnv(os.Environ(), dir, port, password))
+	suiteCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if full {
+		go s.watch(suiteCtx, 5*time.Second, cancel)
+	}
+	if err = suite(suiteCtx, testEnv(os.Environ(), dir, port, password), full); err != nil {
+		return s.explain(ctx, err, false)
+	}
+	return nil
 }
 
 func parsePort(addr string) (string, error) {
@@ -187,10 +188,16 @@ func parsePort(addr string) (string, error) {
 	return port, nil
 }
 
-func (e engine) ready(parent context.Context, id, password string) (string, error) {
-	ctx, cancel := context.WithTimeout(parent, time.Minute)
+// ready waits until the tests can log in. In a full stack TiDB must also have the safe point that @asOf needs. TiDB sets
+// that when it starts, and then tries once a minute.
+func (s *stack) ready(parent context.Context, password string, full bool) (string, error) {
+	timeout, probe := time.Minute, "SELECT 1"
+	if full {
+		timeout, probe = 90*time.Second, "SELECT TRIM(variable_value) <> '' FROM mysql.tidb WHERE variable_name = 'tikv_gc_safe_point'"
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	addr, err := e.command(ctx, "port", id, "4000/tcp")
+	addr, err := s.command(ctx, "port", s.containers[0].id, "4000/tcp")
 	if err != nil {
 		return "", err
 	}
@@ -211,20 +218,23 @@ func (e engine) ready(parent context.Context, id, password string) (string, erro
 	defer db.Close()
 	for {
 		var one int
-		if err = db.QueryRowContext(ctx, "SELECT 1").Scan(&one); err == nil && one == 1 {
+		if err = db.QueryRowContext(ctx, probe).Scan(&one); err == nil && one == 1 {
 			return port, nil
+		}
+		if err == nil || errors.Is(err, sql.ErrNoRows) {
+			err = errors.New("TiDB has no tikv_gc_safe_point")
 		}
 		select {
 		case <-ctx.Done():
 			return "", errors.Join(ctx.Err(), err)
 		case <-time.After(time.Second):
 		}
-		state, inspectErr := e.command(ctx, "inspect", "--format", "{{.State.Running}}", id)
+		stopped, inspectErr := s.stopped(ctx)
 		if inspectErr != nil {
 			return "", inspectErr
 		}
-		if state != "true" {
-			return "", fmt.Errorf("container exited before login: %w", err)
+		if len(stopped) > 0 {
+			return "", fmt.Errorf("container exited before TiDB was ready: %w", err)
 		}
 	}
 }
@@ -266,7 +276,7 @@ func testEnv(base []string, home, port, password string) []string {
 		"TIDB_PASSWORD="+password, "TIDB_DATABASE=test", "TIDB_TLS_MODE=false")
 }
 
-func suite(ctx context.Context, env []string) error {
+func suite(ctx context.Context, env []string, full bool) error {
 	cmd := exec.Command("go", "test", "-v", "-count=1", "-tags=integration", "./tests/integration/...")
 	cmd.Env = env
 	var results counts
@@ -276,13 +286,14 @@ func suite(ctx context.Context, env []string) error {
 		return fmt.Errorf("go test: %w", err)
 	}
 	fmt.Printf("Passed: %d, skipped: %d\n", results.passed, results.skipped)
-	return results.check()
+	return results.check(full)
 }
 
 type counts struct {
 	partial         string
 	passed, skipped int
-	unexpected      string
+	asOfPassed      int
+	unexpected      string // the last skipped test that isn't TestAsOf*
 }
 
 func (c *counts) Write(p []byte) (int, error) {
@@ -292,6 +303,9 @@ func (c *counts) Write(p []byte) (int, error) {
 		switch {
 		case strings.HasPrefix(line, "--- PASS: "):
 			c.passed++
+			if strings.HasPrefix(line, "--- PASS: TestAsOf") {
+				c.asOfPassed++
+			}
 		case strings.HasPrefix(line, "--- SKIP: "):
 			c.skipped++
 			if !strings.HasPrefix(line, "--- SKIP: TestAsOf") {
@@ -302,7 +316,11 @@ func (c *counts) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c counts) check() error {
+// check reports a run that proves less than it should. Only a single TiDB, without TiKV, may skip TestAsOf*.
+func (c counts) check(full bool) error {
+	if full && (c.skipped > 0 || c.asOfPassed == 0) {
+		return fmt.Errorf("every test must run on a full stack, but %d were skipped and %d TestAsOf* passed", c.skipped, c.asOfPassed)
+	}
 	if c.unexpected != "" {
 		return fmt.Errorf("unexpected skip: %s", c.unexpected)
 	}

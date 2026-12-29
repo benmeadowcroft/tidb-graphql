@@ -23,6 +23,7 @@ go.work
 .env
 .env.test
 *.env.*
+!/.env.test.example
 !.env.example
 !**/.env.example
 

@@ -138,7 +138,10 @@ Development tasks use [just](https://just.systems) — run `just` to list all re
 Notes:
 - `just build` outputs `bin/tidb-graphql`.
 - `just test-unit` runs fast unit tests in `./internal/...`.
-- `just test-integration` requires TiDB credentials via environment variables or `.env.test` (see `.env.test.example`).
+- `just test-integration-local` starts a disposable TiDB, runs the suite and removes the container.
+  Start a local container engine first (macOS or Linux).
+- `just test-integration` uses a self-managed test database or TiDB Cloud. See
+  [integration test setup](docs/how-to/integration-tests.md) for credentials and full `@asOf` coverage.
 
 ## License
 

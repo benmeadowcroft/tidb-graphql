@@ -117,6 +117,16 @@ test-unit:
     @echo "Running unit tests..."
     go test -short -v ./internal/...
 
+# Run integration tests with a disposable local TiDB (macOS or Linux)
+test-integration-local:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export CONTAINER_TOOL={{quote(CONTAINER_TOOL)}}
+    unset GOFLAGS
+    export GOENV=off
+    go build -o bin/test-integration-local ./scripts/test-integration-local
+    exec ./bin/test-integration-local
+
 # Run integration tests (requires TiDB credentials via env or .env.test)
 test-integration:
     #!/usr/bin/env bash

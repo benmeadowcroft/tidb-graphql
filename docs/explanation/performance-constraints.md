@@ -4,9 +4,9 @@ The API is intentionally constrained. These constraints are not about limiting f
 
 Two examples:
 - WHERE clauses must use indexed columns.
-- Query depth is capped.
+- A query can only ask for so much: its depth, the rows it could return and the fields on them are all limited.
 
-The server also supports limits on estimated rows and query complexity. These are configurable guardrails to keep execution cost predictable.
+Those limits are worked out from the whole operation before it runs, using the page size of each list, so a query costs the same however much data there is. They assume every list is full, so the real result is often much smaller. They are on by default and [can be changed](../reference/endpoints.md#operation-limits).
 
 These guardrails keep requests within a reasonable execution envelope, which matters when the GraphQL schema is auto-generated and you cannot audit every query shape ahead of time.
 

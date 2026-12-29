@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/naming"
 	"tidb-graphql/internal/schemafilter"
 )
@@ -472,6 +473,25 @@ func (s *ServerConfig) validate(result *ValidationResult) {
 		})
 	}
 
+	if s.GraphQLMaxBodyBytes <= 0 {
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.graphql_max_body_bytes",
+			Message: "graphql_max_body_bytes must be greater than zero",
+		})
+	}
+	if s.GraphQLMaxQueryBytes <= 0 || s.GraphQLMaxQueryBytes > gqlrequest.MaxQueryBytes {
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.graphql_max_query_bytes",
+			Message: fmt.Sprintf("graphql_max_query_bytes must be between 1 and %d", gqlrequest.MaxQueryBytes),
+			Hint:    "send large values in variables, which don't count towards this limit",
+		})
+	}
+	if s.GraphQLMaxSelections <= 0 {
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.graphql_max_selections",
+			Message: "graphql_max_selections must be greater than zero",
+		})
+	}
 	if s.GraphQLMaxDepth < 0 {
 		result.Errors = append(result.Errors, ValidationError{
 			Field:   "server.graphql_max_depth",

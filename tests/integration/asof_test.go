@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"tidb-graphql/internal/config"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/testutil/tidbcloud"
 
@@ -25,6 +26,7 @@ const (
 	asOfMutationValidation   = 18115
 	asOfNestedValidationPort = 18116
 	asOfMultipleArgsPort     = 18117
+	asOfNamespacePort        = 18118
 
 	asOfTemporalPostID    = 1001
 	asOfTemporalUserID    = 1
@@ -153,6 +155,42 @@ func TestAsOfMixedCurrentAndSnapshotInOneRequest(t *testing.T) {
 	assert.EqualValues(t, fixture.temporalPostID, pastNodes[0].(map[string]interface{})["databaseId"])
 }
 
+// Everything inside a namespace reads at the namespace's time.
+func TestAsOfNamespaceQuery(t *testing.T) {
+	requireIntegrationEnv(t)
+
+	fixture := setupAsOfHistoricalFixtureWithNamespace(t, asOfNamespacePort, "blog")
+	const selection = `{
+		user_by_databaseId(databaseId: 1) { posts(where: { databaseId: { eq: 1001 } }) { totalCount nodes { title } } }
+		posts(where: { databaseId: { eq: 1001 } }) { totalCount aggregate { count max { title } } nodes { title user { databaseId } } }
+	}`
+	result := executeGraphQLHTTPRaw(t, fixture.port, "query($asOf: DateTime!) { current: blog "+selection+" past: blog @asOf(time: $asOf) "+selection+" }",
+		map[string]interface{}{"asOf": fixture.markerTime}, "")
+	require.Equal(t, 200, result.StatusCode, "unexpected HTTP status: %s", result.RawBody)
+	require.Empty(t, result.Errors, "GraphQL errors: %s", result.RawBody)
+
+	for alias, count := range map[string]int{"current": 0, "past": 1} {
+		blog := requireMapField(t, result.Data, alias)
+		posts := requireMapField(t, blog, "posts")
+		userPosts := requireMapField(t, requireMapField(t, blog, "user_by_databaseId"), "posts")
+		assert.EqualValues(t, count, posts["totalCount"], alias)
+		assert.EqualValues(t, count, requireMapField(t, posts, "aggregate")["count"], alias)
+		assert.EqualValues(t, count, userPosts["totalCount"], alias)
+		assert.Len(t, posts["nodes"], count, alias)
+		assert.Len(t, userPosts["nodes"], count, alias)
+		latest := requireMapField(t, requireMapField(t, posts, "aggregate"), "max")["title"]
+		if count == 0 {
+			assert.Nil(t, latest)
+			continue
+		}
+		assert.Equal(t, asOfTemporalPostTitle, latest)
+		assert.Equal(t, asOfTemporalPostTitle, asMap(t, userPosts["nodes"].([]any)[0])["title"])
+		post := asMap(t, posts["nodes"].([]any)[0])
+		assert.Equal(t, asOfTemporalPostTitle, post["title"])
+		assert.EqualValues(t, asOfTemporalUserID, asMap(t, post["user"])["databaseId"])
+	}
+}
+
 func TestAsOfNodeQuery(t *testing.T) {
 	requireIntegrationEnv(t)
 
@@ -263,6 +301,11 @@ func TestAsOfWithMultipleArgsReturns400(t *testing.T) {
 
 func setupAsOfHistoricalFixture(t *testing.T, port int) asOfTestFixture {
 	t.Helper()
+	return setupAsOfHistoricalFixtureWithNamespace(t, port, "")
+}
+
+func setupAsOfHistoricalFixtureWithNamespace(t *testing.T, port int, namespace string) asOfTestFixture {
+	t.Helper()
 
 	testDB := tidbcloud.NewTestDB(t)
 	testDB.LoadSchema(t, "../fixtures/simple_schema.sql")
@@ -271,6 +314,9 @@ func setupAsOfHistoricalFixture(t *testing.T, port int) asOfTestFixture {
 
 	cfg := buildBaseTestConfig(port)
 	cfg.Database.Database = testDB.DatabaseName
+	if namespace != "" {
+		cfg.Database.Databases = []config.DatabaseEntryConfig{{Name: testDB.DatabaseName, Namespace: namespace}}
+	}
 	_, _, _ = startTestAppWithConfig(t, cfg)
 
 	_, err := testDB.DB.Exec(`
@@ -314,7 +360,7 @@ func setupAsOfValidationFixture(t *testing.T, port int) int {
 func requireGraphQLValidationError(t *testing.T, result graphQLHTTPResult, wantMessage string) {
 	t.Helper()
 
-	require.Equal(t, 400, result.StatusCode, "unexpected HTTP status: %s", result.RawBody)
+	require.Equal(t, 422, result.StatusCode, "unexpected HTTP status: %s", result.RawBody)
 	require.NotEmpty(t, result.Errors, "expected GraphQL errors: %s", result.RawBody)
 	message, ok := result.Errors[0]["message"].(string)
 	require.True(t, ok, "expected string error message, got %T", result.Errors[0]["message"])

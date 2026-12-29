@@ -2,15 +2,12 @@ package gqlrequest
 
 import (
 	"fmt"
-	"net/http"
-	"strings"
 	"time"
 
 	"tidb-graphql/internal/asof"
 
 	"github.com/graphql-go/graphql/language/ast"
 	"github.com/graphql-go/graphql/language/parser"
-	"github.com/graphql-go/graphql/language/source"
 )
 
 // Analysis stores parsed and derived GraphQL request metadata.
@@ -32,40 +29,38 @@ type Analysis struct {
 	OperationHash  string
 	ValidationTime time.Time
 
-	DecodeError     error
-	ParseError      error
-	SelectionError  error
-	ValidationError error
-	HashError       error
+	// Rejected is set when the request must be refused with this error.
+	Rejected *Error
+	// ParseError is a syntax error.
+	ParseError error
+	// SelectionError means the request doesn't say which operation to run, or names one that doesn't exist. It is reported
+	// after any validation errors.
+	SelectionError error
+	HashError      error
 }
 
-// AnalyzeRequest decodes and analyzes a GraphQL request payload.
-func AnalyzeRequest(r *http.Request) *Analysis {
-	envelope, err := DecodeEnvelope(r)
-	analysis := AnalyzeEnvelope(envelope)
-	if err != nil {
-		analysis.DecodeError = err
-	}
-	return analysis
-}
-
-// AnalyzeEnvelope parses and analyzes a normalized request envelope.
-func AnalyzeEnvelope(env Envelope) *Analysis {
+// AnalyzeEnvelope checks the size of a request, parses it, picks the operation to run and checks its @asOf. It stops
+// at the first problem.
+func AnalyzeEnvelope(env Envelope, limits Limits) *Analysis {
 	analysis := &Analysis{
 		Envelope:               env,
 		RequestedOperationName: env.OperationName,
 		Fragments:              map[string]*ast.FragmentDefinition{},
 	}
 
-	if strings.TrimSpace(env.Query) == "" {
+	if env.Query == "" {
+		analysis.Rejected = invalid("the request must have a query")
+		return analysis
+	}
+	analysis.Rejected, analysis.ParseError = limits.CheckText(env.Query)
+	if analysis.Rejected != nil || analysis.ParseError != nil {
 		return analysis
 	}
 
 	doc, err := parser.Parse(parser.ParseParams{
-		Source: source.NewSource(&source.Source{
-			Body: []byte(env.Query),
-			Name: "graphql",
-		}),
+		Source: newSource(env.Query),
+		// The locations of errors are worked out by gqlvalidate.Locator, which has its own copy of the text.
+		Options: parser.ParseOptions{NoSource: true},
 	})
 	if err != nil {
 		analysis.ParseError = err
@@ -75,13 +70,13 @@ func AnalyzeEnvelope(env Envelope) *Analysis {
 	analysis.Document = doc
 	analysis.Fragments = buildFragmentMap(doc)
 
+	if analysis.Rejected = limits.checkSelections(doc, analysis.Fragments); analysis.Rejected != nil {
+		return analysis
+	}
+
 	op, selectionErr := selectOperation(doc, env.OperationName)
 	if selectionErr != nil {
 		analysis.SelectionError = selectionErr
-		return analysis
-	}
-	if op == nil {
-		analysis.SelectionError = fmt.Errorf("no operation selected")
 		return analysis
 	}
 
@@ -91,27 +86,18 @@ func AnalyzeEnvelope(env Envelope) *Analysis {
 	analysis.VariableCount = len(op.VariableDefinitions)
 	analysis.ValidationTime = time.Now().UTC()
 
-	variables, err := asof.DecodeVariables(env.VariablesRaw)
-	if err != nil {
-		analysis.ValidationError = err
-		return analysis
-	}
-	if err := asof.ValidateOperation(op, analysis.Fragments, variables, analysis.ValidationTime); err != nil {
-		analysis.ValidationError = err
-		return analysis
-	}
-
-	fields, depth := countFieldsAndDepth(op.SelectionSet, analysis.Fragments, 1, map[string]bool{}, map[string]bool{})
+	fields, depth := countFieldsAndDepth(op.SelectionSet, analysis.Fragments, 1, map[string]bool{})
 	analysis.FieldCount = fields
 	analysis.SelectionDepth = depth
+	analysis.OperationHash, analysis.HashError = operationHash(env.Query, doc, op, analysis.Fragments)
 
-	hash, hashErr := operationHash(env.Query, doc, op, analysis.Fragments)
-	if hashErr != nil {
-		analysis.HashError = hashErr
-		return analysis
+	variables, err := env.exactVariables()
+	if err == nil {
+		err = asof.ValidateOperation(op, analysis.Fragments, variables, analysis.ValidationTime)
 	}
-	analysis.OperationHash = hash
-
+	if err != nil {
+		analysis.Rejected = invalid(err.Error())
+	}
 	return analysis
 }
 
@@ -161,7 +147,7 @@ func selectOperation(doc *ast.Document, operationName string) (*ast.OperationDef
 	return nil, fmt.Errorf("operationName is required when request has multiple operations")
 }
 
-func countFieldsAndDepth(selectionSet *ast.SelectionSet, fragments map[string]*ast.FragmentDefinition, currentDepth int, visited, inFlight map[string]bool) (fields, maxDepth int) {
+func countFieldsAndDepth(selectionSet *ast.SelectionSet, fragments map[string]*ast.FragmentDefinition, currentDepth int, visited map[string]bool) (fields, maxDepth int) {
 	if selectionSet == nil {
 		return 0, currentDepth - 1
 	}
@@ -172,14 +158,14 @@ func countFieldsAndDepth(selectionSet *ast.SelectionSet, fragments map[string]*a
 		case *ast.Field:
 			fields++
 			if sel.SelectionSet != nil {
-				nestedFields, nestedDepth := countFieldsAndDepth(sel.SelectionSet, fragments, currentDepth+1, visited, inFlight)
+				nestedFields, nestedDepth := countFieldsAndDepth(sel.SelectionSet, fragments, currentDepth+1, visited)
 				fields += nestedFields
 				if nestedDepth > maxDepth {
 					maxDepth = nestedDepth
 				}
 			}
 		case *ast.InlineFragment:
-			nestedFields, nestedDepth := countFieldsAndDepth(sel.SelectionSet, fragments, currentDepth, visited, inFlight)
+			nestedFields, nestedDepth := countFieldsAndDepth(sel.SelectionSet, fragments, currentDepth, visited)
 			fields += nestedFields
 			if nestedDepth > maxDepth {
 				maxDepth = nestedDepth
@@ -189,19 +175,17 @@ func countFieldsAndDepth(selectionSet *ast.SelectionSet, fragments map[string]*a
 			if sel.Name != nil {
 				name = sel.Name.Value
 			}
-			if name == "" || inFlight[name] || visited[name] {
+			if name == "" || visited[name] {
 				continue
 			}
-			inFlight[name] = true
 			visited[name] = true
 			if fragment, ok := fragments[name]; ok && fragment != nil {
-				nestedFields, nestedDepth := countFieldsAndDepth(fragment.SelectionSet, fragments, currentDepth, visited, inFlight)
+				nestedFields, nestedDepth := countFieldsAndDepth(fragment.SelectionSet, fragments, currentDepth, visited)
 				fields += nestedFields
 				if nestedDepth > maxDepth {
 					maxDepth = nestedDepth
 				}
 			}
-			delete(inFlight, name)
 		}
 	}
 

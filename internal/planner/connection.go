@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	// DefaultListLimit is the page size when none is configured.
+	DefaultListLimit = 100
 	// DefaultConnectionLimit is the default page size for connection queries.
 	DefaultConnectionLimit = 25
 	// MaxConnectionLimit is the maximum allowed page size.
@@ -86,13 +88,6 @@ func parseConnectionArgs(
 	defaultLimit := DefaultConnectionLimit
 	if options.defaultLimit > 0 {
 		defaultLimit = options.defaultLimit
-	}
-
-	if options.limits != nil {
-		cost := EstimateCost(field, args, defaultLimit, options.fragments)
-		if err := validateLimits(cost, *options.limits); err != nil {
-			return nil, err
-		}
 	}
 
 	pkCols := introspection.PrimaryKeyColumns(table)
@@ -757,6 +752,12 @@ func PlanEdgeListConnectionBatch(
 		orderBy,
 		whereClause,
 	)
+}
+
+// ConnectionPageSize returns the number of rows a connection will ask for, or an error if first or last is wrong.
+func ConnectionPageSize(args map[string]any, defaultLimit int) (int, error) {
+	window, err := parseConnectionWindowWithDefault(args, defaultLimit)
+	return window.limit, err
 }
 
 // parseConnectionWindowWithDefault parses connection pagination arguments and

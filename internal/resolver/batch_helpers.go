@@ -2,9 +2,10 @@ package resolver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
-	"strings"
 
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/observability"
@@ -26,6 +27,43 @@ func seedBatchRows(p graphql.ResolveParams, rows []map[string]interface{}) {
 		row[batchParentKeyField] = parentKey
 	}
 	state.setParentRows(parentKey, rows)
+}
+
+// batchKey names a batch by everything that decides what it returns: the group of parents it is for, the relationship,
+// the arguments, the columns and the snapshot. A field name is unique within the parents' type, so it identifies the
+// relationship. The name is hashed because it contains the parent group's name, which can itself be a batch's name.
+func batchKey(p graphql.ResolveParams, parentGroup string, columns []introspection.Column) string {
+	names := make([]string, len(columns))
+	for i, col := range columns {
+		names[i] = col.Name
+	}
+	sort.Strings(names)
+	sum := sha256.Sum256([]byte(encodeCanonicalValue([]interface{}{
+		parentGroup, p.Info.FieldName, p.Args, names, snapshotKeyPart(p.Context),
+	})))
+	return hex.EncodeToString(sum[:])
+}
+
+// seedBatchGroup makes one group of all the rows a batch returned, whichever parent they belong to, so that the next
+// level is fetched for all of them together. The group has the batch's name.
+func seedBatchGroup(state *batchState, key string, connections map[string]map[string]interface{}) {
+	parents := make([]string, 0, len(connections))
+	for parent := range connections {
+		parents = append(parents, parent)
+	}
+	sort.Strings(parents)
+
+	var group []map[string]interface{}
+	for _, parent := range parents {
+		nodes, _ := connections[parent]["nodes"].([]map[string]interface{})
+		for _, row := range nodes {
+			row[batchParentKeyField] = key
+		}
+		group = append(group, nodes...)
+	}
+	if len(group) > 0 {
+		state.setParentRows(key, group)
+	}
 }
 
 func shouldBatchForwardConnection(args map[string]interface{}) bool {
@@ -189,18 +227,6 @@ func listBatchQueriesSaved(parentCount, chunkCount int) int64 {
 		return int64(saved)
 	}
 	return 0
-}
-
-func columnsKey(columns []introspection.Column) string {
-	if len(columns) == 0 {
-		return ""
-	}
-	names := make([]string, len(columns))
-	for i, col := range columns {
-		names[i] = col.Name
-	}
-	sort.Strings(names)
-	return strings.Join(names, ",")
 }
 
 func firstGroupedRecordByTuple(grouped map[string][]map[string]interface{}, values []interface{}) map[string]interface{} {

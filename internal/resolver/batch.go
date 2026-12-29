@@ -12,6 +12,7 @@ type batchState struct {
 	childRows      map[string]map[string][]map[string]interface{}
 	connectionRows map[string]map[string]map[string]interface{}
 	aggregateRows  map[string]map[string]map[string]interface{}
+	batchErrors    map[string]error
 	cacheHits      int32
 	cacheMisses    int32
 }
@@ -29,6 +30,7 @@ func NewBatchingContext(ctx context.Context) context.Context {
 		childRows:      make(map[string]map[string][]map[string]interface{}),
 		connectionRows: make(map[string]map[string]map[string]interface{}),
 		aggregateRows:  make(map[string]map[string]map[string]interface{}),
+		batchErrors:    make(map[string]error),
 	})
 }
 
@@ -86,6 +88,21 @@ func (s *batchState) setConnectionRows(relKey string, rows map[string]map[string
 	defer s.mu.Unlock()
 
 	s.connectionRows[relKey] = rows
+}
+
+// getBatchError returns the error of a batch that has already failed in this request.
+func (s *batchState) getBatchError(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.batchErrors[key]
+}
+
+func (s *batchState) setBatchError(key string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.batchErrors[key] = err
 }
 
 // IncrementCacheHit increments the cache hit counter.

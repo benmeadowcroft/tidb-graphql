@@ -4,12 +4,101 @@ All endpoints are served on the configured `server.port` (default `8080`).
 
 ## /graphql
 
-- Method: `POST` (GraphQL queries and mutations)
-  - Protected by OIDC when `server.auth.oidc_enabled` is true.
+Runs GraphQL queries and mutations. Protected by OIDC when `server.auth.oidc_enabled` is true.
 
-- Method: `GET` (GraphiQL UI)
-  - Only exposed when `server.graphiql_enabled` is true.
-  - Serves the GraphiQL UI.
+- Method: `POST`
+  - The body is JSON with `query`, `operationName` and `variables`, or only the query text. The `Content-Type` header must say which: `application/json` or `application/graphql`.
+  - A form body (`application/x-www-form-urlencoded`) or a query in the URL also works, but only for queries, not mutations.
+  - A request with a query in both its URL and its body is refused, and so is one that gives `query`, `operationName` or `variables` more than once. `operationName` and `variables` are read only from the place that has the query, and ignored in the other.
+
+- Method: `GET` or `HEAD`
+  - Takes `query`, `operationName` and `variables` in the URL. Only for queries, not mutations.
+  - When the `Accept` header has `text/html` and no JSON type, serves a page for writing queries instead: GraphiQL if `server.graphiql_enabled` is true, otherwise GraphQL Playground. A query in the page's URL is filled in, but doesn't run until you press Run. Add `raw` to the URL to get JSON instead.
+
+To check whether the server is up, use `/health`. A request to `/graphql` without a query is an error, unless a browser is opening the page.
+
+### Responses
+
+Responses follow the [GraphQL over HTTP specification](https://http-spec.graphql.org/September2026/). The status is the same for every client:
+
+| Status | Meaning |
+|---|---|
+| 200 | The operation ran. Some or all of its fields can still have failed, so check `errors`. |
+| 400 | The request can't be read: a malformed body or URL, or a syntax error in the query. |
+| 405 | A mutation sent by `GET` or `HEAD`, or a method that isn't supported. The `Allow` header lists the ones to use. |
+| 413 | The body is too large. |
+| 415 | The body's `Content-Type` is missing or isn't supported. |
+| 422 | The request can be read but is refused: there is no query, the query is invalid or over a limit, or a variable has the wrong value. |
+
+- A response has `data` only if the operation ran. It is `null` if a required field failed. A cancelled request can also have `"data": null`, whether or not it ran.
+- For 400, 405, 413, 415 and 422 the body has GraphQL `errors` that say what is wrong. Some have a code in `errors[0].extensions.code`.
+- Signing in, roles, rate limits and a schema that isn't ready have their own statuses, such as 401, 403, 429 and 503. Those don't always have a GraphQL body.
+
+The `Accept` header decides the content type:
+
+| `Accept` | 200 | 400 to 422 |
+|---|---|---|
+| Names `application/graphql-response+json` | `application/graphql-response+json` | `application/graphql-response+json` |
+| Names both, but prefers `application/json` | `application/json` | `application/json` |
+| Only `application/json`, `*/*` or nothing | `application/json` | `application/graphql-response+json` |
+
+If the header refuses one type with `q=0`, the other is used, as long as the header accepts it, by name or with a wildcard. If it accepts neither, the server still answers with one of them, and not with an error.
+
+### Request limits
+
+These are checked before a query is validated or run:
+
+| Limit | Default | Setting | Error |
+|---|---|---|---|
+| Request body | 4 MiB | `server.graphql_max_body_bytes` | HTTP 413, `REQUEST_TOO_LARGE` |
+| Query text | 256 KiB | `server.graphql_max_query_bytes` | HTTP 422, `QUERY_TOO_LARGE` |
+| Selections | 5,000 | `server.graphql_max_selections` | HTTP 422, `QUERY_TOO_LARGE` |
+| Nested brackets | 100 | none | HTTP 422, `QUERY_TOO_LARGE` |
+| Length of an alias | 256 bytes | none | HTTP 422, `QUERY_TOO_LARGE` |
+
+The error code is in `errors[0].extensions.code`. If a query is too long because it has values written into it, send them as variables instead.
+
+The alias limit covers every operation and fragment in the request. Field names from your schema can be longer.
+
+### Operation limits
+
+A valid query is also checked for how much it could return, before a transaction starts or anything reaches the database. The whole operation is counted, and if it is over a limit none of it runs.
+
+| Limit | Default | Setting | What counts |
+|---|---|---|---|
+| Depth | 5 | `server.graphql_max_depth` | Each list or single row inside another, plus one for a column |
+| Rows | 100,000 | `server.graphql_max_rows` | The full page size of every list, for every row it is inside, and single rows |
+| Complexity | 250,000 | `server.graphql_max_complexity` | Every field, once for each row it would be returned on |
+
+The error is HTTP 422 with the code `QUERY_LIMIT_EXCEEDED`, and gives the operation's cost and the limit that it is over. A limit of `0` turns it off.
+
+For example, this has a depth of 3 (`orders`, `orderItems`, `quantity`). It could return 10 + 10 × 20 = 210 rows, and 2 + 10 × (3 + 20) = 232 fields:
+
+```graphql
+{
+  orders(first: 10) {
+    nodes {
+      id
+      orderItems(first: 20) {
+        nodes { quantity }
+      }
+    }
+  }
+}
+```
+
+- `nodes`, `edges`, the `node` in an edge and `pageInfo` don't add depth. The rows under `nodes` and `edges` count separately.
+- A list asked for only its `totalCount`, `aggregate` or `pageInfo` still counts its page of rows.
+- A row returned by a mutation counts if the mutation selects it.
+- Fields with `@skip` or `@include` count even if they are left out.
+- Fragments for different types all count, although only one can apply to a row. A field selected both on an interface and in a fragment for one type counts twice.
+- Lists use the server's page size when `first` and `last` are left out, so ask for smaller pages to bring a query under a limit.
+
+Queries about the schema itself (`__schema` and `__type`) don't count towards these limits. They have their own, which can't be changed or turned off: twice what the standard introspection query returns for that schema. Its error gives only the limit.
+
+### Errors in a query
+
+A response lists at most 100 validation errors, then one more saying that there were too many. Each message is cut to 2,000 characters.
 
 ## /
 

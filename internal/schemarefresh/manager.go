@@ -7,9 +7,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/logging"
 	"tidb-graphql/internal/naming"
@@ -26,7 +27,6 @@ import (
 	"tidb-graphql/internal/sqlutil"
 
 	"github.com/graphql-go/graphql"
-	"github.com/graphql-go/handler"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -36,7 +36,7 @@ import (
 // Snapshot contains an immutable view of the current schema state.
 type Snapshot struct {
 	Schema      *graphql.Schema
-	Handler     http.Handler
+	Costs       *gqlcost.Schema
 	DBSchema    *introspection.Schema
 	BuiltAt     time.Time
 	Fingerprint string
@@ -49,13 +49,11 @@ type Config struct {
 	// SchemaEntries is the canonical normalized schema-entry list used for
 	// fingerprinting and schema building.
 	SchemaEntries          []DatabaseBuildEntry
-	Limits                 *planner.PlanLimits
 	DefaultLimit           int
 	Logger                 *logging.Logger
 	Metrics                *observability.SchemaRefreshMetrics
 	MinInterval            time.Duration
 	MaxInterval            time.Duration
-	GraphiQL               bool
 	Filters                schemafilter.Config
 	UUIDColumns            map[string][]string
 	TinyInt1BooleanColumns map[string][]string
@@ -76,13 +74,11 @@ type Manager struct {
 	// schemaEntries is the canonical normalized schema-entry list used across
 	// fingerprinting and schema building.
 	schemaEntries          []DatabaseBuildEntry
-	limits                 *planner.PlanLimits
 	defaultLimit           int
 	logger                 *logging.Logger
 	recordRefreshFn        func(context.Context, time.Duration, bool, string, string)
 	minInterval            time.Duration
 	maxInterval            time.Duration
-	graphiQL               bool
 	filters                schemafilter.Config
 	uuidColumns            map[string][]string
 	tinyInt1BooleanColumns map[string][]string
@@ -162,13 +158,11 @@ func NewManager(ctx context.Context, cfg Config) (*Manager, error) {
 		db:                     cfg.DB,
 		databaseName:           cfg.DatabaseName,
 		schemaEntries:          schemaEntries,
-		limits:                 cfg.Limits,
 		defaultLimit:           cfg.DefaultLimit,
 		logger:                 componentLogger,
 		recordRefreshFn:        recordRefreshFn,
 		minInterval:            minInterval,
 		maxInterval:            maxInterval,
-		graphiQL:               cfg.GraphiQL,
 		filters:                cfg.Filters,
 		uuidColumns:            cfg.UUIDColumns,
 		tinyInt1BooleanColumns: cfg.TinyInt1BooleanColumns,
@@ -228,68 +222,42 @@ func (m *Manager) Start(ctx context.Context) {
 	}()
 }
 
-// Handler returns the HTTP handler for the current schema snapshot.
-func (m *Manager) Handler() http.Handler {
-	snapshot := m.CurrentSnapshot()
-	if snapshot == nil || snapshot.Handler == nil {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "schema not ready", http.StatusServiceUnavailable)
-		})
-	}
-	return snapshot.Handler
+// ErrSchemaNotReady means no schema has been built yet.
+var ErrSchemaNotReady = errors.New("schema not ready")
+
+// ErrRoleSchemaNotAvailable means the caller has no role, or one without a schema.
+var ErrRoleSchemaNotAvailable = errors.New("role schema not available")
+
+// Selection is the schema snapshot that serves one request. A refresh doesn't change it.
+type Selection struct {
+	Snapshot    *Snapshot
+	Role        string
+	Fingerprint string
 }
 
-// HandlerForContext returns the HTTP handler for the caller's role context.
-// When role-specific snapshots are configured, missing/unknown roles fail closed.
-func (m *Manager) HandlerForContext(ctx context.Context) http.Handler {
+// SelectSnapshot returns the snapshot for the caller's role. When there are snapshots for each role, a missing or
+// unknown role is an error.
+func (m *Manager) SelectSnapshot(ctx context.Context) (Selection, error) {
 	state := m.currentState()
 	if state == nil {
-		return schemaNotReadyHandler()
+		return Selection{}, ErrSchemaNotReady
 	}
 
-	snapshot, _, _, ok := m.SnapshotForContext(ctx)
-	if !ok {
-		if len(m.roleSchemas) > 0 {
-			return forbiddenRoleHandler()
-		}
-		return schemaNotReadyHandler()
-	}
-	if snapshot == nil || snapshot.Handler == nil {
-		return schemaNotReadyHandler()
-	}
-	return snapshot.Handler
-}
-
-// SnapshotForContext returns the schema snapshot and namespace metadata for the
-// caller's role context. When role-specific snapshots are configured,
-// missing/unknown roles fail closed.
-func (m *Manager) SnapshotForContext(ctx context.Context) (snap *Snapshot, role string, fingerprint string, ok bool) {
-	state := m.currentState()
-	if state == nil {
-		return nil, "", "", false
-	}
-
-	fingerprint = state.Fingerprint
 	if len(m.roleSchemas) == 0 {
 		if state.Default == nil {
-			return nil, "default", fingerprint, false
+			return Selection{}, ErrSchemaNotReady
 		}
-		return state.Default, "default", fingerprint, true
+		return Selection{Snapshot: state.Default, Role: "default", Fingerprint: state.Fingerprint}, nil
 	}
 
 	if m.roleFromCtx == nil {
-		return nil, "", fingerprint, false
+		return Selection{}, ErrRoleSchemaNotAvailable
 	}
-	role, roleOK := m.roleFromCtx(ctx)
-	if !roleOK || role == "" {
-		return nil, "", fingerprint, false
+	role, ok := m.roleFromCtx(ctx)
+	if !ok || role == "" || state.ByRole[role] == nil {
+		return Selection{}, ErrRoleSchemaNotAvailable
 	}
-
-	roleSnapshot, exists := state.ByRole[role]
-	if !exists || roleSnapshot == nil {
-		return nil, role, fingerprint, false
-	}
-	return roleSnapshot, role, fingerprint, true
+	return Selection{Snapshot: state.ByRole[role], Role: role, Fingerprint: state.Fingerprint}, nil
 }
 
 // CurrentSnapshot returns the active schema snapshot.
@@ -576,7 +544,6 @@ func (m *Manager) buildSnapshotWithQueryer(ctx context.Context, role string, fin
 		TinyInt1BooleanColumns: m.tinyInt1BooleanColumns,
 		TinyInt1IntColumns:     m.tinyInt1IntColumns,
 		Naming:                 m.namingConfig,
-		Limits:                 m.limits,
 		DefaultLimit:           m.defaultLimit,
 		VectorRequireIndex:     m.vectorRequireIndex,
 		VectorMaxTopK:          m.vectorMaxTopK,
@@ -585,7 +552,6 @@ func (m *Manager) buildSnapshotWithQueryer(ctx context.Context, role string, fin
 		return nil, err
 	}
 	dbSchema := buildResult.DBSchema
-	graphqlSchema := buildResult.GraphQLSchema
 
 	m.logger.Info("discovered tables", slog.Int("count", len(dbSchema.Tables)))
 	for _, table := range dbSchema.Tables {
@@ -597,13 +563,6 @@ func (m *Manager) buildSnapshotWithQueryer(ctx context.Context, role string, fin
 		)
 	}
 
-	graphqlHandler := handler.New(&handler.Config{
-		Schema:     &graphqlSchema,
-		Pretty:     true,
-		GraphiQL:   m.graphiQL,
-		Playground: true,
-	})
-
 	if fingerprint == "" {
 		fingerprint, _ = m.computeFingerprint(ctx)
 	}
@@ -611,8 +570,8 @@ func (m *Manager) buildSnapshotWithQueryer(ctx context.Context, role string, fin
 	m.logger.Info("schema snapshot built", slog.Duration("duration", time.Since(start)))
 
 	return &Snapshot{
-		Schema:      &graphqlSchema,
-		Handler:     graphqlHandler,
+		Schema:      &buildResult.GraphQLSchema,
+		Costs:       buildResult.Costs,
 		DBSchema:    dbSchema,
 		BuiltAt:     time.Now(),
 		Fingerprint: fingerprint,
@@ -1003,16 +962,4 @@ func defaultOrUnknownMode(mode string) string {
 		return fingerprintModeUnknown
 	}
 	return mode
-}
-
-func forbiddenRoleHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "role schema not available", http.StatusForbidden)
-	})
-}
-
-func schemaNotReadyHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "schema not ready", http.StatusServiceUnavailable)
-	})
 }

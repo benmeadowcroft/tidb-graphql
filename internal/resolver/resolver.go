@@ -14,6 +14,7 @@ import (
 
 	"tidb-graphql/internal/cursor"
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/naming"
 	"tidb-graphql/internal/nodeid"
@@ -85,7 +86,7 @@ type Resolver struct {
 	vectorDistance     *graphql.Enum
 	edgeCache          map[string]*graphql.Object
 	connectionCache    map[string]*graphql.Object
-	limits             *planner.PlanLimits
+	costs              map[string]map[string]gqlcost.Field // by type and then field
 	defaultLimit       int
 	filters            schemafilter.Config
 	// filtersPerDB holds per-database schema filter overrides used in multi-db mode.
@@ -162,7 +163,7 @@ func cloneStringMap(src map[string]string) map[string]string {
 }
 
 // NewResolverWithConfig creates a new resolver with immutable resolver configuration.
-func NewResolverWithConfig(executor dbexec.QueryExecutor, dbSchema *introspection.Schema, limits *planner.PlanLimits, defaultLimit int, cfg ResolverConfig) *Resolver {
+func NewResolverWithConfig(executor dbexec.QueryExecutor, dbSchema *introspection.Schema, defaultLimit int, cfg ResolverConfig) *Resolver {
 	if defaultLimit <= 0 {
 		defaultLimit = planner.DefaultListLimit
 	}
@@ -196,7 +197,7 @@ func NewResolverWithConfig(executor dbexec.QueryExecutor, dbSchema *introspectio
 		singularNamer:      naming.New(cfg.Naming, nil),
 		edgeCache:          make(map[string]*graphql.Object),
 		connectionCache:    make(map[string]*graphql.Object),
-		limits:             limits,
+		costs:              make(map[string]map[string]gqlcost.Field),
 		defaultLimit:       defaultLimit,
 		filters:            cfg.Filters,
 		filtersPerDB:       cloneSchemaFilterMap(cfg.FiltersPerDB),
@@ -209,8 +210,8 @@ func NewResolverWithConfig(executor dbexec.QueryExecutor, dbSchema *introspectio
 }
 
 // NewResolver creates a resolver with default flat-root behaviour.
-func NewResolver(executor dbexec.QueryExecutor, dbSchema *introspection.Schema, limits *planner.PlanLimits, defaultLimit int, filters schemafilter.Config, namingConfig naming.Config) *Resolver {
-	return NewResolverWithConfig(executor, dbSchema, limits, defaultLimit, ResolverConfig{
+func NewResolver(executor dbexec.QueryExecutor, dbSchema *introspection.Schema, defaultLimit int, filters schemafilter.Config, namingConfig naming.Config) *Resolver {
+	return NewResolverWithConfig(executor, dbSchema, defaultLimit, ResolverConfig{
 		Filters: filters,
 		Naming:  namingConfig,
 	})
@@ -256,7 +257,7 @@ func buildTableIndex(schema *introspection.Schema) map[string]*introspection.Tab
 	return index
 }
 
-// SetVectorSearchConfig overrides vector-search generation/runtime behavior.
+// SetVectorSearchConfig sets how vector searches work. It applies to schemas built after it is called.
 func (r *Resolver) SetVectorSearchConfig(cfg VectorSearchConfig) {
 	r.mu.Lock()
 	r.vectorSearch = normalizeVectorSearchConfig(cfg)
@@ -327,14 +328,19 @@ func (r *Resolver) BuildGraphQLSchema() (graphql.Schema, error) {
 	rootMutationFields := graphql.Fields{}
 
 	for _, group := range groups {
+		queryName, mutationName := "Query", "Mutation"
+		if group.wrapper {
+			queryName, mutationName = group.nsPascal+"_Query", group.nsPascal+"_Mutation"
+		}
+
 		groupQueryFields := graphql.Fields{}
 		for _, table := range group.tables {
-			groupQueryFields = r.addTableQueries(groupQueryFields, table)
+			groupQueryFields = r.addTableQueries(queryName, groupQueryFields, table)
 		}
 
 		groupMutationFields := graphql.Fields{}
 		for _, table := range group.tables {
-			groupMutationFields = r.addTableMutations(groupMutationFields, table)
+			groupMutationFields = r.addTableMutations(mutationName, groupMutationFields, table)
 		}
 
 		if !group.wrapper {
@@ -348,6 +354,7 @@ func (r *Resolver) BuildGraphQLSchema() (graphql.Schema, error) {
 		}
 
 		if len(groupQueryFields) == 0 {
+			r.countAs(gqlcost.Value, queryName, "_schema")
 			groupQueryFields["_schema"] = &graphql.Field{
 				Type: graphql.String,
 				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
@@ -357,26 +364,26 @@ func (r *Resolver) BuildGraphQLSchema() (graphql.Schema, error) {
 		}
 
 		nsQueryObj := graphql.NewObject(graphql.ObjectConfig{
-			Name:   group.nsPascal + "_Query",
+			Name:   queryName,
 			Fields: groupQueryFields,
 		})
 		nsFieldName := r.singularNamer.ToGraphQLFieldName(group.nsAlias)
 		if nsFieldName == "" {
 			nsFieldName = group.nsAlias
 		}
+		r.countAs(gqlcost.Plain, "Query", nsFieldName)
 		rootQueryFields[nsFieldName] = &graphql.Field{
-			Type: graphql.NewNonNull(nsQueryObj),
-			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
-				return struct{}{}, nil
-			},
+			Type:        graphql.NewNonNull(nsQueryObj),
+			Resolve:     r.resolveNamespace,
 			Description: "Queries for the " + group.nsAlias + " database namespace.",
 		}
 
 		if len(groupMutationFields) > 0 {
 			nsMutationObj := graphql.NewObject(graphql.ObjectConfig{
-				Name:   group.nsPascal + "_Mutation",
+				Name:   mutationName,
 				Fields: groupMutationFields,
 			})
+			r.countAs(gqlcost.Plain, "Mutation", nsFieldName)
 			rootMutationFields[nsFieldName] = &graphql.Field{
 				Type: graphql.NewNonNull(nsMutationObj),
 				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
@@ -393,6 +400,7 @@ func (r *Resolver) BuildGraphQLSchema() (graphql.Schema, error) {
 		if r.namespacedRoot {
 			placeholder = "No namespaces configured"
 		}
+		r.countAs(gqlcost.Value, "Query", "_schema")
 		rootQueryFields["_schema"] = &graphql.Field{
 			Type: graphql.String,
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
@@ -402,6 +410,7 @@ func (r *Resolver) BuildGraphQLSchema() (graphql.Schema, error) {
 		}
 	}
 	if r.hasNodeTypes() {
+		r.countAs(gqlcost.Row, "Query", "node")
 		rootQueryFields["node"] = &graphql.Field{
 			Type: r.nodeInterfaceType(),
 			Args: graphql.FieldConfigArgument{
@@ -563,7 +572,7 @@ func (r *Resolver) makePrimaryKeyResolver(table introspection.Table, pkCols []in
 			return nil, err
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
@@ -636,7 +645,7 @@ func (r *Resolver) makeNodeResolver() graphql.FieldResolveFn {
 			return nil, err
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
@@ -674,15 +683,12 @@ func (r *Resolver) makeNodeResolver() graphql.FieldResolveFn {
 }
 
 func (r *Resolver) planFromParams(p graphql.ResolveParams) (*planner.Plan, error) {
-	field := firstFieldAST(p.Info.FieldASTs)
+	field := mergeFieldASTs(p.Info.FieldASTs)
 	if field == nil {
 		return nil, fmt.Errorf("missing field AST")
 	}
 
-	if r.limits != nil {
-		return planner.PlanQuery(r.dbSchema, field, p.Args, planner.WithFragments(p.Info.Fragments), planner.WithLimits(*r.limits), planner.WithDefaultListLimit(r.defaultLimit))
-	}
-	return planner.PlanQuery(r.dbSchema, field, p.Args, planner.WithFragments(p.Info.Fragments), planner.WithDefaultListLimit(r.defaultLimit))
+	return planner.PlanQuery(r.dbSchema, field, p.Args, planner.WithFragments(p.Info.Fragments))
 }
 
 func (r *Resolver) pkValuesFromNodeID(table introspection.Table, pkCols []introspection.Column, id string) (map[string]interface{}, error) {
@@ -809,7 +815,7 @@ func (r *Resolver) makeConnectionResolver(table introspection.Table) graphql.Fie
 			return nil, err
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
@@ -818,9 +824,6 @@ func (r *Resolver) makeConnectionResolver(table introspection.Table) graphql.Fie
 		opts = append(opts, planner.WithFragments(p.Info.Fragments))
 		opts = append(opts, planner.WithDefaultListLimit(r.defaultLimit))
 		opts = append(opts, planner.WithSchema(r.dbSchema))
-		if r.limits != nil {
-			opts = append(opts, planner.WithLimits(*r.limits))
-		}
 
 		plan, err := planner.PlanConnection(r.dbSchema, table, field, p.Args, opts...)
 		if err != nil {
@@ -846,7 +849,7 @@ func (r *Resolver) makeConnectionResolver(table introspection.Table) graphql.Fie
 	}
 }
 
-func (r *Resolver) makeVectorConnectionResolver(table introspection.Table, vectorCol introspection.Column) graphql.FieldResolveFn {
+func (r *Resolver) makeVectorConnectionResolver(table introspection.Table, vectorCol introspection.Column, searchCfg VectorSearchConfig) graphql.FieldResolveFn {
 	return func(p graphql.ResolveParams) (interface{}, error) {
 		var err error
 		p, err = r.withSnapshotContext(p)
@@ -854,21 +857,14 @@ func (r *Resolver) makeVectorConnectionResolver(table introspection.Table, vecto
 			return nil, err
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
 
-		r.mu.RLock()
-		searchCfg := r.vectorSearch
-		r.mu.RUnlock()
-
 		var opts []planner.PlanOption
 		opts = append(opts, planner.WithFragments(p.Info.Fragments))
 		opts = append(opts, planner.WithSchema(r.dbSchema))
-		if r.limits != nil {
-			opts = append(opts, planner.WithLimits(*r.limits))
-		}
 
 		plan, err := planner.PlanVectorSearchConnection(
 			r.dbSchema,
@@ -1031,7 +1027,7 @@ func (r *Resolver) makeOneToManyConnectionResolver(parentTable introspection.Tab
 			return nil, fmt.Errorf("failed to find related table %s: %w", rel.RemoteTable, err)
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
@@ -1040,9 +1036,6 @@ func (r *Resolver) makeOneToManyConnectionResolver(parentTable introspection.Tab
 		opts = append(opts, planner.WithFragments(p.Info.Fragments))
 		opts = append(opts, planner.WithDefaultListLimit(r.defaultLimit))
 		opts = append(opts, planner.WithSchema(r.dbSchema))
-		if r.limits != nil {
-			opts = append(opts, planner.WithLimits(*r.limits))
-		}
 
 		plan, err := planner.PlanOneToManyConnection(relatedTable, remoteColumn, pkValue, field, p.Args, opts...)
 		if err != nil {
@@ -1107,7 +1100,7 @@ func (r *Resolver) makeManyToManyConnectionResolver(parentTable introspection.Ta
 			junctionTableObj = introspection.Table{Name: rel.JunctionTable, Key: rel.JunctionTableKey}
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
@@ -1116,9 +1109,6 @@ func (r *Resolver) makeManyToManyConnectionResolver(parentTable introspection.Ta
 		opts = append(opts, planner.WithFragments(p.Info.Fragments))
 		opts = append(opts, planner.WithDefaultListLimit(r.defaultLimit))
 		opts = append(opts, planner.WithSchema(r.dbSchema))
-		if r.limits != nil {
-			opts = append(opts, planner.WithLimits(*r.limits))
-		}
 
 		plan, err := planner.PlanManyToManyConnection(
 			relatedTable,
@@ -1186,7 +1176,7 @@ func (r *Resolver) makeEdgeListConnectionResolver(parentTable introspection.Tabl
 			return nil, fmt.Errorf("failed to find junction table %s: %w", rel.JunctionTable, err)
 		}
 
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}
@@ -1195,9 +1185,6 @@ func (r *Resolver) makeEdgeListConnectionResolver(parentTable introspection.Tabl
 		opts = append(opts, planner.WithFragments(p.Info.Fragments))
 		opts = append(opts, planner.WithDefaultListLimit(r.defaultLimit))
 		opts = append(opts, planner.WithSchema(r.dbSchema))
-		if r.limits != nil {
-			opts = append(opts, planner.WithLimits(*r.limits))
-		}
 
 		plan, err := planner.PlanEdgeListConnection(
 			junctionTable,
@@ -2414,7 +2401,7 @@ func (r *Resolver) makeManyToOneResolver(table introspection.Table, rel introspe
 		if err != nil {
 			return nil, fmt.Errorf("failed to find related table %s: %w", rel.RemoteTable, err)
 		}
-		field := firstFieldAST(p.Info.FieldASTs)
+		field := mergeFieldASTs(p.Info.FieldASTs)
 		if field == nil {
 			return nil, fmt.Errorf("missing field AST")
 		}

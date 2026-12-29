@@ -71,7 +71,7 @@ Wrap every query in the namespace field that owns the data.
 {
   shipping {
     shipments(
-      where: { status: { eq: delivered } }
+      where: { status: { eq: DELIVERED } }
       first: 5
     ) {
       nodes {
@@ -98,7 +98,7 @@ The `shipments` table has a foreign key `order_id` that references `tidb_graphql
 {
   shipping {
     shipments(
-      where: { status: { eq: in_transit } }
+      where: { status: { eq: IN_TRANSIT } }
       first: 5
     ) {
       nodes {
@@ -127,7 +127,7 @@ The `shipments` table has a foreign key `order_id` that references `tidb_graphql
 {
   store {
     orders(
-      where: { status: { eq: shipped } }
+      where: { status: { eq: SHIPPED } }
       first: 5
     ) {
       nodes {
@@ -138,7 +138,7 @@ The `shipments` table has a foreign key `order_id` that references `tidb_graphql
             trackingNumber
             status
             carrier { code name }
-            shipmentTracking(
+            shipmentTrackings(
               orderBy: [{ eventTime: DESC }]
               first: 1
             ) {
@@ -164,15 +164,15 @@ GraphQL allows you to select from multiple namespaces in one round-trip:
 ```graphql
 {
   store {
-    orders(where: { status: { eq: shipped } }) {
+    orders(where: { status: { eq: SHIPPED } }) {
       totalCount
     }
-    users(where: { status: { eq: active } }) {
+    users(where: { status: { eq: ACTIVE } }) {
       totalCount
     }
   }
   shipping {
-    shipments(where: { status: { eq: delivered } }) {
+    shipments(where: { status: { eq: DELIVERED } }) {
       totalCount
     }
     carriers {
@@ -222,7 +222,7 @@ Aggregate functions work the same as in single-database mode, scoped to the name
         count
       }
     }
-    shipmentsByStatus: shipments(where: { status: { eq: delivered } }) {
+    shipmentsByStatus: shipments(where: { status: { eq: DELIVERED } }) {
       aggregate {
         count
       }
@@ -243,7 +243,7 @@ mutation {
       name: "NewCo Logistics"
     }) {
       ... on CreateShipping_CarrierSuccess {
-        carrier {
+        shipping_Carrier {
           databaseId
           code
           name

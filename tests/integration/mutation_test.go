@@ -92,7 +92,7 @@ func buildMutationSchema(t *testing.T, testDB *tidbcloud.TestDB) (graphql.Schema
 	require.NoError(t, err)
 
 	executor := dbexec.NewStandardExecutor(testDB.DB)
-	res := resolver.NewResolver(executor, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	res := resolver.NewResolver(executor, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	schema, err := res.BuildGraphQLSchema()
 	require.NoError(t, err)
 
@@ -1020,7 +1020,7 @@ func TestMutation_SchemaFilterDenyMutationTable(t *testing.T) {
 	}
 
 	executor := dbexec.NewStandardExecutor(testDB.DB)
-	res := resolver.NewResolver(executor, dbSchema, nil, 0, filters, naming.DefaultConfig())
+	res := resolver.NewResolver(executor, dbSchema, 0, filters, naming.DefaultConfig())
 	schema, err := res.BuildGraphQLSchema()
 	require.NoError(t, err)
 
@@ -1089,7 +1089,7 @@ func TestMutation_SchemaFilterDenyMutationColumn(t *testing.T) {
 	}
 
 	executor := dbexec.NewStandardExecutor(testDB.DB)
-	res := resolver.NewResolver(executor, dbSchema, nil, 0, filters, naming.DefaultConfig())
+	res := resolver.NewResolver(executor, dbSchema, 0, filters, naming.DefaultConfig())
 	schema, err := res.BuildGraphQLSchema()
 	require.NoError(t, err)
 

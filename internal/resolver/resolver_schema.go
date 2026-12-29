@@ -3,6 +3,7 @@ package resolver
 import (
 	"fmt"
 
+	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/naming"
 	"tidb-graphql/internal/schemanaming"
@@ -67,7 +68,8 @@ func (r *Resolver) singularTypeName(table introspection.Table) string {
 	return name
 }
 
-func (r *Resolver) addTableQueries(fields graphql.Fields, table introspection.Table) graphql.Fields {
+// addTableQueries adds the queries for a table to the fields of the query type called owner.
+func (r *Resolver) addTableQueries(owner string, fields graphql.Fields, table introspection.Table) graphql.Fields {
 	if r.dbSchema != nil {
 		if jc, ok := r.junctionConfigForTable(table); ok && jc.Type == introspection.JunctionTypePure {
 			return fields
@@ -84,16 +86,17 @@ func (r *Resolver) addTableQueries(fields graphql.Fields, table introspection.Ta
 	pkCols := introspection.PrimaryKeyColumns(table)
 	if len(pkCols) > 0 {
 		pkFieldName := r.singularQueryName(table)
-		r.addPrimaryKeyQuery(fields, table, tableType, pkFieldName, pkCols)
-		r.addPrimaryKeyUniqueLookup(fields, table, tableType, pkFieldName, pkCols)
+		r.addPrimaryKeyQuery(owner, fields, table, tableType, pkFieldName, pkCols)
+		r.addPrimaryKeyUniqueLookup(owner, fields, table, tableType, pkFieldName, pkCols)
 	}
 
 	// Unique key queries
-	r.addUniqueKeyQueries(fields, table, tableType, r.singularQueryName(table))
+	r.addUniqueKeyQueries(owner, fields, table, tableType, r.singularQueryName(table))
 
 	// Root collection query (connection shape, only for tables with primary keys).
 	if len(pkCols) > 0 {
 		connectionType := r.buildConnectionType(table, tableType)
+		r.countAsList(owner, fieldName)
 		fields[fieldName] = &graphql.Field{
 			Type:    graphql.NewNonNull(connectionType),
 			Args:    r.connectionFieldArgs(table),
@@ -101,14 +104,14 @@ func (r *Resolver) addTableQueries(fields graphql.Fields, table introspection.Ta
 		}
 	}
 
-	r.addVectorSearchQueries(fields, table, tableType, pkCols)
+	r.addVectorSearchQueries(owner, fields, table, tableType, pkCols)
 
 	return fields
 }
 
 // addSingleRowQuery adds a query field that returns a single row based on the given columns.
 // Used for primary key and unique key lookups.
-func (r *Resolver) addSingleRowQuery(fields graphql.Fields, table introspection.Table, tableType *graphql.Object, queryName string, cols []introspection.Column) {
+func (r *Resolver) addSingleRowQuery(owner string, fields graphql.Fields, table introspection.Table, tableType *graphql.Object, queryName string, cols []introspection.Column) {
 	args := graphql.FieldConfigArgument{}
 	for i := range cols {
 		col := &cols[i]
@@ -119,6 +122,7 @@ func (r *Resolver) addSingleRowQuery(fields graphql.Fields, table introspection.
 		}
 	}
 
+	r.countAs(gqlcost.Row, owner, queryName)
 	fields[queryName] = &graphql.Field{
 		Type:    tableType,
 		Args:    args,
@@ -127,7 +131,8 @@ func (r *Resolver) addSingleRowQuery(fields graphql.Fields, table introspection.
 }
 
 // addPrimaryKeyQuery adds a query field that returns a single row by global node ID.
-func (r *Resolver) addPrimaryKeyQuery(fields graphql.Fields, table introspection.Table, tableType *graphql.Object, queryName string, pkCols []introspection.Column) {
+func (r *Resolver) addPrimaryKeyQuery(owner string, fields graphql.Fields, table introspection.Table, tableType *graphql.Object, queryName string, pkCols []introspection.Column) {
+	r.countAs(gqlcost.Row, owner, queryName)
 	fields[queryName] = &graphql.Field{
 		Type: tableType,
 		Args: graphql.FieldConfigArgument{
@@ -140,7 +145,7 @@ func (r *Resolver) addPrimaryKeyQuery(fields graphql.Fields, table introspection
 }
 
 // addPrimaryKeyUniqueLookup adds a unique-key style lookup for raw primary key fields.
-func (r *Resolver) addPrimaryKeyUniqueLookup(fields graphql.Fields, table introspection.Table, tableType *graphql.Object, baseName string, pkCols []introspection.Column) {
+func (r *Resolver) addPrimaryKeyUniqueLookup(owner string, fields graphql.Fields, table introspection.Table, tableType *graphql.Object, baseName string, pkCols []introspection.Column) {
 	if len(pkCols) == 0 {
 		return
 	}
@@ -148,11 +153,11 @@ func (r *Resolver) addPrimaryKeyUniqueLookup(fields graphql.Fields, table intros
 	for _, col := range pkCols {
 		queryName += "_" + introspection.GraphQLFieldName(col)
 	}
-	r.addSingleRowQuery(fields, table, tableType, queryName, pkCols)
+	r.addSingleRowQuery(owner, fields, table, tableType, queryName, pkCols)
 }
 
 // addUniqueKeyQueries adds resolver fields for unique index lookups
-func (r *Resolver) addUniqueKeyQueries(fields graphql.Fields, table introspection.Table, tableType *graphql.Object, fieldName string) {
+func (r *Resolver) addUniqueKeyQueries(owner string, fields graphql.Fields, table introspection.Table, tableType *graphql.Object, fieldName string) {
 	// Get column map for type lookup
 	colMap := make(map[string]*introspection.Column)
 	for i := range table.Columns {
@@ -178,12 +183,12 @@ func (r *Resolver) addUniqueKeyQueries(fields graphql.Fields, table introspectio
 		}
 
 		if len(cols) > 0 {
-			r.addSingleRowQuery(fields, table, tableType, queryName, cols)
+			r.addSingleRowQuery(owner, fields, table, tableType, queryName, cols)
 		}
 	}
 }
 
-func (r *Resolver) addVectorSearchQueries(fields graphql.Fields, table introspection.Table, tableType *graphql.Object, pkCols []introspection.Column) {
+func (r *Resolver) addVectorSearchQueries(owner string, fields graphql.Fields, table introspection.Table, tableType *graphql.Object, pkCols []introspection.Column) {
 	if len(pkCols) == 0 {
 		return
 	}
@@ -233,10 +238,11 @@ func (r *Resolver) addVectorSearchQueries(fields graphql.Fields, table introspec
 			}
 		}
 
+		r.countAsVectorList(owner, fieldName, cfg)
 		fields[fieldName] = &graphql.Field{
 			Type:    graphql.NewNonNull(connType),
 			Args:    args,
-			Resolve: r.makeVectorConnectionResolver(table, vectorCol),
+			Resolve: r.makeVectorConnectionResolver(table, vectorCol, cfg),
 		}
 	}
 }
@@ -300,6 +306,7 @@ func (r *Resolver) buildGraphQLType(table introspection.Table) *graphql.Object {
 
 // buildFieldsForTable builds the GraphQL fields for a table (called lazily by FieldsThunk)
 func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields {
+	typeName := introspection.GraphQLTypeName(table)
 	fields := graphql.Fields{}
 
 	// Add scalar fields from columns
@@ -316,11 +323,13 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 		if introspection.EffectiveGraphQLType(col) == sqltype.TypeUUID {
 			field.Resolve = r.uuidColumnResolver(col)
 		}
+		r.countAs(gqlcost.Value, typeName, introspection.GraphQLFieldName(col))
 		fields[introspection.GraphQLFieldName(col)] = field
 	}
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	if len(pkCols) > 0 {
+		r.countAs(gqlcost.Value, typeName, "id")
 		fields["id"] = &graphql.Field{
 			Type:    graphql.NewNonNull(graphql.ID),
 			Resolve: r.makeNodeIDResolver(table, pkCols),
@@ -342,6 +351,7 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 			// Keep many-to-one fields nullable even when FK is NOT NULL.
 			// Row-level/table-level security can hide the related row; non-null would
 			// bubble errors and null out parent objects/lists.
+			r.countAs(gqlcost.Row, typeName, rel.GraphQLFieldName)
 			fields[rel.GraphQLFieldName] = &graphql.Field{
 				Type:    relatedType,
 				Resolve: r.makeManyToOneResolver(table, rel),
@@ -358,7 +368,7 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 			relPKCols := introspection.PrimaryKeyColumns(relatedTable)
 			if len(relPKCols) > 0 {
 				connType := r.buildConnectionType(relatedTable, relatedType)
-				addRelConnectionField(fields, rel.GraphQLFieldName, connType, r.connectionFieldArgs(relatedTable), r.makeOneToManyConnectionResolver(table, rel))
+				r.addRelConnectionField(typeName, fields, rel.GraphQLFieldName, connType, r.connectionFieldArgs(relatedTable), r.makeOneToManyConnectionResolver(table, rel))
 			}
 		} else if rel.IsManyToMany {
 			// Many-to-many through pure junction: returns connection (only when related table has PK)
@@ -370,7 +380,7 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 			relPKCols := introspection.PrimaryKeyColumns(relatedTable)
 			if len(relPKCols) > 0 {
 				connType := r.buildConnectionType(relatedTable, relatedType)
-				addRelConnectionField(fields, rel.GraphQLFieldName, connType, r.connectionFieldArgs(relatedTable), r.makeManyToManyConnectionResolver(table, rel))
+				r.addRelConnectionField(typeName, fields, rel.GraphQLFieldName, connType, r.connectionFieldArgs(relatedTable), r.makeManyToManyConnectionResolver(table, rel))
 			}
 		} else if rel.IsEdgeList {
 			// Edge list through attribute junction: returns connection (only when junction table has PK)
@@ -382,7 +392,7 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 			relPKCols := introspection.PrimaryKeyColumns(junctionTable)
 			if len(relPKCols) > 0 {
 				connType := r.buildConnectionType(junctionTable, edgeType)
-				addRelConnectionField(fields, rel.GraphQLFieldName, connType, r.connectionFieldArgs(junctionTable), r.makeEdgeListConnectionResolver(table, rel))
+				r.addRelConnectionField(typeName, fields, rel.GraphQLFieldName, connType, r.connectionFieldArgs(junctionTable), r.makeEdgeListConnectionResolver(table, rel))
 			}
 		}
 	}
@@ -390,7 +400,8 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 	return fields
 }
 
-func addRelConnectionField(fields graphql.Fields, name string, connType *graphql.Object, args graphql.FieldConfigArgument, resolve graphql.FieldResolveFn) {
+func (r *Resolver) addRelConnectionField(owner string, fields graphql.Fields, name string, connType *graphql.Object, args graphql.FieldConfigArgument, resolve graphql.FieldResolveFn) {
+	r.countAsList(owner, name)
 	fields[name] = &graphql.Field{
 		Type:    graphql.NewNonNull(connType),
 		Args:    args,
@@ -534,6 +545,7 @@ func (r *Resolver) buildAggregateFieldsType(table introspection.Table) *graphql.
 		}
 	}
 
+	r.countAllAs(gqlcost.Plain, typeName, fields)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name:   typeName,
 		Fields: fields,
@@ -570,6 +582,7 @@ func (r *Resolver) buildNumericAggregateFieldsType(table introspection.Table, su
 		}
 	}
 
+	r.countAllAs(gqlcost.Plain, typeName, fields)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name:   typeName,
 		Fields: fields,
@@ -607,6 +620,7 @@ func (r *Resolver) buildComparableAggregateFieldsType(table introspection.Table,
 		}
 	}
 
+	r.countAllAs(gqlcost.Plain, typeName, fields)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name:   typeName,
 		Fields: fields,
@@ -641,6 +655,7 @@ func (r *Resolver) buildCountDistinctFieldsType(table introspection.Table) *grap
 		}
 	}
 
+	r.countAllAs(gqlcost.Plain, typeName, fields)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name:   typeName,
 		Fields: fields,

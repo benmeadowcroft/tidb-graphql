@@ -112,8 +112,6 @@ func (a *App) Init(ctx context.Context) error {
 		return err
 	}
 
-	limits := buildPlanLimits(a.cfg)
-
 	var availableRoles []string
 	if a.cfg.Server.Auth.DBRoleEnabled {
 		if err := runStartupPhase(startupCtx, startupSpanRoleDiscover, func(phaseCtx context.Context) error {
@@ -151,7 +149,7 @@ func (a *App) Init(ctx context.Context) error {
 	}
 
 	queryExecutor := buildQueryExecutor(a.cfg, db, availableRoles, a.effectiveDatabase)
-	manager, schemaCancel, err := startSchemaManager(startupCtx, a.cfg, a.logger, db, limits, schemaRefreshMetrics, queryExecutor, a.effectiveDatabase, availableRoles)
+	manager, schemaCancel, err := startSchemaManager(startupCtx, a.cfg, a.logger, db, schemaRefreshMetrics, queryExecutor, a.effectiveDatabase, availableRoles)
 	if err != nil {
 		return fmt.Errorf("failed to initialize schema refresh manager: %w", err)
 	}
@@ -195,7 +193,6 @@ func (a *App) Init(ctx context.Context) error {
 	a.tracerProvider = tracerProvider
 	a.db = db
 	a.dbStatsReg = dbStatsReg
-	a.limits = limits
 	a.availableRoles = availableRoles
 	a.queryExecutor = queryExecutor
 	a.manager = manager

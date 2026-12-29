@@ -29,6 +29,25 @@ Notes:
 - `first` defaults to [`server.graphql_default_limit`](./configuration.md#server) (default `100`) when omitted.
 - `first` and `last` are capped at `100`.
 
+## Reading data at an earlier time
+
+`@asOf` on a root query field reads the field, and everything inside it, as the data was at an earlier time. Give it
+either `time` or `offsetSeconds`:
+
+```graphql
+{
+  now: users { totalCount }
+  lastHour: users @asOf(offsetSeconds: -3600) { totalCount }
+}
+```
+
+- It's only allowed on root query fields, including `node` and [namespaces](#root-schema-structure). The time can't be
+  in the future, and has to be within TiDB's garbage collection period.
+- Fields in one query can use different times if each has its own alias.
+- A field that is selected more than once under one name, directly or through fragments, must use the same time in
+  each copy. Otherwise that field returns an error. For a namespace, which can't be null, the whole response then has
+  no data.
+
 ## Root mutation fields
 
 For each table `users`:
@@ -240,7 +259,7 @@ type Shop_Mutation {
 
 The `node(id: ID!)` global lookup remains on the root `Query` and resolves objects across all namespaces.
 
-A namespace wrapper field resolves to a non-null empty object — child field resolvers are invoked normally.
+A namespace wrapper field resolves to a non-null object, and child field resolvers are invoked normally. `@asOf` on a namespace applies to everything inside it. It isn't allowed on the fields inside.
 
 ### Cross-database relationships
 

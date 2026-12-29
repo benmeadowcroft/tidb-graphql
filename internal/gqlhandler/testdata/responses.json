@@ -1,0 +1,1631 @@
+[
+  {
+    "name": "empty body",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the request must have a query"
+        }
+      ]
+    }
+  },
+  {
+    "name": "spaces",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body isn't valid JSON: unexpected end of JSON input"
+        }
+      ]
+    }
+  },
+  {
+    "name": "null",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the request must have a query"
+        }
+      ]
+    }
+  },
+  {
+    "name": "array",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "array of requests",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "number",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "not JSON",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body isn't valid JSON: invalid character 'q' looking for beginning of object key string"
+        }
+      ]
+    }
+  },
+  {
+    "name": "trailing text",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body isn't valid JSON: invalid character 'x' after top-level value"
+        }
+      ]
+    }
+  },
+  {
+    "name": "two objects",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body isn't valid JSON: invalid character '{' after top-level value"
+        }
+      ]
+    }
+  },
+  {
+    "name": "query is null",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the request must have a query"
+        }
+      ]
+    }
+  },
+  {
+    "name": "query is a number",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the query must be a string"
+        }
+      ]
+    }
+  },
+  {
+    "name": "operationName is a number",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the operationName must be a string"
+        }
+      ]
+    }
+  },
+  {
+    "name": "operationName is null",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "variables is an array",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the variables must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "variables is a number",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the variables must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "variables is a string",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the variables must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "variables is null",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "duplicate keys",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the query must be given only once"
+        }
+      ]
+    }
+  },
+  {
+    "name": "odd key capitals",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "extensions",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "byte order mark",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the body isn't valid JSON: invalid character 'ï' looking for beginning of value"
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid UTF-8",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "application/graphql",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "form",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "no content type",
+    "status": 415,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "UNSUPPORTED_MEDIA_TYPE"
+          },
+          "message": "the body must have one Content-Type: application/json, application/graphql or application/x-www-form-urlencoded"
+        }
+      ]
+    }
+  },
+  {
+    "name": "blank query",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Must provide an operation.",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "comment only",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Must provide an operation.",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax error",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Syntax Error GraphQL request (1:23) Expected Name, found EOF\n\n1: { companies { nodes { \n                         ^\n",
+          "locations": [
+            {
+              "line": 1,
+              "column": 23
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax error, two lines",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Syntax Error GraphQL request (2:21) Expected Name, found )\n\n1: { companies {\n2:  nodes { databaseId ) } } }\n                       ^\n",
+          "locations": [
+            {
+              "line": 2,
+              "column": 21
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unexpected character",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Syntax Error GraphQL request (1:13) Unexpected character \"?\".\n\n1: { companies ? }\n               ^\n",
+          "locations": [
+            {
+              "line": 1,
+              "column": 13
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unterminated string",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Syntax Error GraphQL request (1:37) Unterminated string.\n\n1: { company(id: \"abc) { databaseId } }\n                                       ^\n",
+          "locations": [
+            {
+              "line": 1,
+              "column": 37
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "fragments only",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Fragment \"F\" is never used.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "subscription",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Schema is not configured for subscriptions",
+          "locations": [
+            {
+              "line": 1,
+              "column": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "type definition",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "GraphQL cannot execute a request containing a ObjectDefinition",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "type definition and query",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "GraphQL cannot execute a request containing a ObjectDefinition",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "query",
+    "status": 200,
+    "database": {
+      "reads": 2
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1,
+              "size": 1,
+              "users": {
+                "nodes": [
+                  {
+                    "databaseId": 1
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "introspection",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__schema": {
+          "queryType": {
+            "name": "Query"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "several operations, named",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "b": "Query"
+      }
+    }
+  },
+  {
+    "name": "several operations, no name",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Must provide operation name if query contains multiple operations.",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown operation",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Unknown operation named \"B\".",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown operation and field",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Cannot query field \"nope\" on type \"Query\". Did you mean \"node\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 11
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "same operation twice",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "There can only be one operation named \"A\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            },
+            {
+              "line": 1,
+              "column": 30
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "anonymous and named",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "This anonymous operation must be the only defined operation.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown field",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Cannot query field \"companys\" on type \"Query\". Did you mean \"company\" or \"companies\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown nested fields",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Cannot query field \"sise\" on type \"Companies\". Did you mean \"size\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 23
+            }
+          ]
+        },
+        {
+          "message": "Cannot query field \"databaseID\" on type \"Users\". Did you mean \"databaseId\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 44
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown type",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Unknown type \"Querry\". Did you mean \"Query\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 24
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown argument",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Unknown argument \"frst\" on field \"companies\" of type \"Query\". Did you mean \"first\" or \"last\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 13
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown directive",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Unknown directive \"nope\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 13
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown fragment",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Unknown fragment \"F\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 6
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unused fragment",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Fragment \"F\" is never used.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 16
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "fragment cycle",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Cannot spread fragment \"A\" within itself via B.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 32
+            },
+            {
+              "line": 1,
+              "column": 61
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "same fragment twice",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "There can only be one fragment named \"A\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 19
+            },
+            {
+              "line": 1,
+              "column": 54
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong variable type",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" of type \"Int!\" used in position expecting type \"NonNegativeInt\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            },
+            {
+              "line": 1,
+              "column": 33
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "undefined variable",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" is not defined.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 19
+            },
+            {
+              "line": 1,
+              "column": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unused variable",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" is never used.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong value",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Argument \"first\" has invalid value \"x\".\nExpected type \"NonNegativeInt\", found \"x\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 19
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "no selection",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Field \"companies\" of type \"CompaniesConnection!\" must have a sub selection.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "selection on scalar",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Field \"databaseId\" of type \"Int!\" must not have a sub selection.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 34
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "conflict",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Fields \"a\" conflict because companies and users are different fields. Use different aliases on the fields to fetch both if this was intentional.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 3
+            },
+            {
+              "line": 1,
+              "column": 41
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "conflict in arguments",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Fields \"companies\" conflict because they have differing arguments. Use different aliases on the fields to fetch both if this was intentional.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 3
+            },
+            {
+              "line": 1,
+              "column": 47
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "conflict and unknown field",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Cannot query field \"nope\" on type \"Query\". Did you mean \"node\"?",
+          "locations": [
+            {
+              "line": 1,
+              "column": 75
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "same input object in another order",
+    "status": 200,
+    "database": {
+      "begins": 1,
+      "commits": 1,
+      "reads": 1,
+      "writes": 1
+    },
+    "body": {
+      "data": {
+        "createUser": {
+          "__typename": "CreateUserSuccess"
+        }
+      }
+    }
+  },
+  {
+    "name": "missing required variable",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" of required type \"NonNegativeInt!\" was not provided.",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid variable",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" got invalid value \"x\".\nExpected type \"NonNegativeInt\", found \"x\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "variable",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "large number",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" of type \"Int\" used in position expecting type \"NonNegativeInt\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            },
+            {
+              "line": 1,
+              "column": 32
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "large number for the right type",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "decimal number",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Variable \"$n\" got invalid value 1.5.\nExpected type \"NonNegativeInt\", found \"1.5\".",
+          "locations": [
+            {
+              "line": 1,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "whole decimal",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "exponent",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "resolver error",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "company": null
+      },
+      "errors": [
+        {
+          "message": "invalid id: illegal base64 data at input byte 0",
+          "locations": [
+            {
+              "line": 2,
+              "column": 2
+            }
+          ],
+          "path": [
+            "company"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "mutation",
+    "status": 200,
+    "database": {
+      "begins": 1,
+      "commits": 1,
+      "reads": 1,
+      "writes": 1
+    },
+    "body": {
+      "data": {
+        "createCompany": {
+          "__typename": "CreateCompanySuccess"
+        }
+      }
+    }
+  },
+  {
+    "name": "mutation returns a failure",
+    "status": 200,
+    "database": {
+      "begins": 1,
+      "rollbacks": 1
+    },
+    "body": {
+      "data": {
+        "deleteCompany": {
+          "__typename": "InputValidationError"
+        }
+      }
+    }
+  },
+  {
+    "name": "one of two mutations fails",
+    "status": 200,
+    "database": {
+      "begins": 1,
+      "rollbacks": 1,
+      "reads": 1,
+      "writes": 1
+    },
+    "body": {
+      "data": {
+        "a": {
+          "__typename": "CreateCompanySuccess"
+        },
+        "b": {
+          "__typename": "InputValidationError"
+        }
+      }
+    }
+  },
+  {
+    "name": "asOf",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "asOf in the future",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf offsetSeconds must be less than or equal to 0"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf in the future, and unknown field",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf offsetSeconds must be less than or equal to 0"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf bad time",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf time must be a valid DateTime"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf no arguments",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf requires exactly one of: time, offsetSeconds"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf both arguments",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf requires exactly one of: time, offsetSeconds"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf decimal",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf offsetSeconds must be an Int"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf nested",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf is only allowed on root query fields"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf on a mutation",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf is only allowed on root query fields"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf variable",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "asOf variable, whole decimal",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf offsetSeconds must be an Int"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf variable missing",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf offsetSeconds must be an Int"
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf error with unknown operation",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Unknown operation named \"B\".",
+          "locations": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "asOf error in the other operation",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "GET nothing",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the request must have a query"
+        }
+      ]
+    }
+  },
+  {
+    "name": "GET query",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "GET raw",
+    "status": 200,
+    "database": {},
+    "body": {
+      "data": {
+        "__typename": "Query"
+      }
+    }
+  },
+  {
+    "name": "GET variables",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "GET broken variables",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the variables must be a JSON object"
+        }
+      ]
+    }
+  },
+  {
+    "name": "GET asOf variable",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "GET asOf error",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "@asOf offsetSeconds must be less than or equal to 0"
+        }
+      ]
+    }
+  },
+  {
+    "name": "GET syntax error",
+    "status": 400,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "message": "Syntax Error GraphQL request (1:4) Expected Name, found EOF\n\n1: { a\n      ^\n",
+          "locations": [
+            {
+              "line": 1,
+              "column": 4
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "POST with a query in the URL",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "POST with an empty query in the URL",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "POST with two queries",
+    "status": 422,
+    "database": {},
+    "body": {
+      "errors": [
+        {
+          "extensions": {
+            "code": "BAD_REQUEST"
+          },
+          "message": "the query must be in the URL or the body, not both"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Accept JSON and HTML",
+    "status": 200,
+    "database": {
+      "reads": 1
+    },
+    "body": {
+      "data": {
+        "companies": {
+          "nodes": [
+            {
+              "databaseId": 1
+            }
+          ]
+        }
+      }
+    }
+  }
+]

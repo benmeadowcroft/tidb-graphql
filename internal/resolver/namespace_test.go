@@ -50,7 +50,7 @@ func TestBuildNamespacedGraphQLSchema_RootFields(t *testing.T) {
 		"identity":  "auth",
 	}
 
-	r := NewResolverWithConfig(nil, schema, nil, 0, ResolverConfig{
+	r := NewResolverWithConfig(nil, schema, 0, ResolverConfig{
 		Filters:        schemafilter.Config{},
 		NamespaceMap:   namespaceMap,
 		NamespacedRoot: true,
@@ -76,7 +76,7 @@ func TestBuildNamespacedGraphQLSchema_NamespaceQueryTypes(t *testing.T) {
 		"identity":  "auth",
 	}
 
-	r := NewResolverWithConfig(nil, schema, nil, 0, ResolverConfig{
+	r := NewResolverWithConfig(nil, schema, 0, ResolverConfig{
 		Filters:        schemafilter.Config{},
 		NamespaceMap:   namespaceMap,
 		NamespacedRoot: true,
@@ -108,7 +108,7 @@ func TestBuildNamespacedGraphQLSchema_MutationFields(t *testing.T) {
 		"identity":  "auth",
 	}
 
-	r := NewResolverWithConfig(nil, schema, nil, 0, ResolverConfig{
+	r := NewResolverWithConfig(nil, schema, 0, ResolverConfig{
 		Filters:        schemafilter.Config{},
 		NamespaceMap:   namespaceMap,
 		NamespacedRoot: true,
@@ -145,7 +145,7 @@ func TestBuildNamespacedGraphQLSchema_NodeFieldOnRoot(t *testing.T) {
 		"identity":  "auth",
 	}
 
-	r := NewResolverWithConfig(nil, schema, nil, 0, ResolverConfig{
+	r := NewResolverWithConfig(nil, schema, 0, ResolverConfig{
 		Filters:        schemafilter.Config{},
 		NamespaceMap:   namespaceMap,
 		NamespacedRoot: true,
@@ -175,7 +175,7 @@ func TestBuildGraphQLSchema_FlatWhenNoNamespaceMap(t *testing.T) {
 	}
 	schemanaming.Apply(schema, naming.Default())
 
-	r := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	// No SetNamespaceMap call.
 
 	gqlSchema, err := r.BuildGraphQLSchema()
@@ -196,7 +196,7 @@ func TestFindRelationshipRemoteTable_PrefersQualifiedKey(t *testing.T) {
 		},
 	}
 
-	r := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	relatedTable, err := r.findRelationshipRemoteTable(introspection.Relationship{
 		RemoteTable:    "users",
@@ -214,7 +214,7 @@ func TestJunctionConfigForTable_UsesQualifiedKey(t *testing.T) {
 		},
 	}
 
-	r := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	shopConfig, ok := r.junctionConfigForTable(introspection.Table{
 		Name: "user_roles",
@@ -239,7 +239,7 @@ func TestBuildNamespacedGraphQLSchema_RejectsNormalizedNamespaceCollision(t *tes
 		},
 	}
 
-	r := NewResolverWithConfig(nil, schema, nil, 0, ResolverConfig{
+	r := NewResolverWithConfig(nil, schema, 0, ResolverConfig{
 		Filters: schemafilter.Config{},
 		NamespaceMap: map[string]string{
 			"db_one": "my_app",

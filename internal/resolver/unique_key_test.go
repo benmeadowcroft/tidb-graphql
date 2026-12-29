@@ -45,7 +45,7 @@ func TestUniqueKeyLookups(t *testing.T) {
 	// Test 1: Verify single-column unique key query is generated
 	t.Run("SingleColumnUniqueKeyQuery", func(t *testing.T) {
 		// Create resolver with mock DB (not actually connecting)
-		resolver := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+		resolver := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 		// Build GraphQL schema
 		graphqlSchema, err := resolver.BuildGraphQLSchema()
@@ -67,7 +67,7 @@ func TestUniqueKeyLookups(t *testing.T) {
 
 	// Test 2: Verify composite unique key query is generated
 	t.Run("CompositeUniqueKeyQuery", func(t *testing.T) {
-		resolver := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+		resolver := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 		graphqlSchema, err := resolver.BuildGraphQLSchema()
 		if err != nil {
 			t.Fatalf("Failed to build GraphQL schema: %v", err)
@@ -83,7 +83,7 @@ func TestUniqueKeyLookups(t *testing.T) {
 
 	// Test 3: Verify non-unique indexes don't generate queries
 	t.Run("NonUniqueIndexIgnored", func(t *testing.T) {
-		resolver := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+		resolver := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 		graphqlSchema, err := resolver.BuildGraphQLSchema()
 		if err != nil {
 			t.Fatalf("Failed to build GraphQL schema: %v", err)
@@ -99,7 +99,7 @@ func TestUniqueKeyLookups(t *testing.T) {
 
 	// Test 4: Verify PRIMARY key is not duplicated
 	t.Run("PrimaryKeyNotDuplicated", func(t *testing.T) {
-		resolver := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+		resolver := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 		graphqlSchema, err := resolver.BuildGraphQLSchema()
 		if err != nil {
 			t.Fatalf("Failed to build GraphQL schema: %v", err)

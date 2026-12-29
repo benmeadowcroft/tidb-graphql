@@ -5,10 +5,10 @@ import (
 	"fmt"
 
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/junction"
 	"tidb-graphql/internal/naming"
-	"tidb-graphql/internal/planner"
 	"tidb-graphql/internal/resolver"
 	"tidb-graphql/internal/schemafilter"
 	"tidb-graphql/internal/schemanaming"
@@ -51,7 +51,6 @@ type BuildSchemaConfig struct {
 	TinyInt1BooleanColumns map[string][]string
 	TinyInt1IntColumns     map[string][]string
 	Naming                 naming.Config
-	Limits                 *planner.PlanLimits
 	DefaultLimit           int
 	VectorRequireIndex     bool
 	VectorMaxTopK          int
@@ -61,6 +60,8 @@ type BuildSchemaConfig struct {
 type BuildSchemaResult struct {
 	DBSchema      *introspection.Schema
 	GraphQLSchema graphql.Schema
+	// Costs says how the fields of GraphQLSchema count towards the limits on an operation.
+	Costs *gqlcost.Schema
 }
 
 func buildNamespaceConfig(entries []DatabaseBuildEntry, namer *naming.Namer) (map[string]string, map[string]naming.Config, bool, error) {
@@ -165,7 +166,7 @@ func BuildSchema(ctx context.Context, cfg BuildSchemaConfig) (*BuildSchemaResult
 	schemanaming.ApplyWithNamespaces(merged, namer, namingNamespaceMap, namingPerDB)
 
 	// 8. Build resolver + GraphQL schema.
-	res := resolver.NewResolverWithConfig(cfg.Executor, merged, cfg.Limits, cfg.DefaultLimit, resolver.ResolverConfig{
+	res := resolver.NewResolverWithConfig(cfg.Executor, merged, cfg.DefaultLimit, resolver.ResolverConfig{
 		Filters:        cfg.GlobalFilters,
 		FiltersPerDB:   filtersPerDB,
 		NamespaceMap:   namespaceMap,
@@ -183,8 +184,7 @@ func BuildSchema(ctx context.Context, cfg BuildSchemaConfig) (*BuildSchemaResult
 		return nil, fmt.Errorf("failed to build GraphQL schema: %w", err)
 	}
 
-	return &BuildSchemaResult{
-		DBSchema:      merged,
-		GraphQLSchema: graphqlSchema,
-	}, nil
+	result := &BuildSchemaResult{DBSchema: merged, GraphQLSchema: graphqlSchema}
+	result.Costs = res.Costs(&result.GraphQLSchema)
+	return result, nil
 }

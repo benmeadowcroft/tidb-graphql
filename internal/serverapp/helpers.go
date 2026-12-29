@@ -13,12 +13,13 @@ import (
 
 	"tidb-graphql/internal/config"
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
+	"tidb-graphql/internal/gqlhandler"
+	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/logging"
 	"tidb-graphql/internal/middleware"
 	"tidb-graphql/internal/observability"
-	"tidb-graphql/internal/planner"
-	"tidb-graphql/internal/resolver"
 	"tidb-graphql/internal/schemarefresh"
 	"tidb-graphql/internal/sqlutil"
 	"tidb-graphql/internal/tlscert"
@@ -354,17 +355,6 @@ func verifyRoleDatabaseAccess(ctx context.Context, cfg *config.Config, db *sql.D
 	return nil
 }
 
-func buildPlanLimits(cfg *config.Config) *planner.PlanLimits {
-	if cfg.Server.GraphQLMaxDepth > 0 || cfg.Server.GraphQLMaxComplexity > 0 || cfg.Server.GraphQLMaxRows > 0 {
-		return &planner.PlanLimits{
-			MaxDepth:      cfg.Server.GraphQLMaxDepth,
-			MaxComplexity: cfg.Server.GraphQLMaxComplexity,
-			MaxRows:       cfg.Server.GraphQLMaxRows,
-		}
-	}
-	return nil
-}
-
 func discoverRoles(ctx context.Context, db *sql.DB, logger *logging.Logger) ([]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -481,7 +471,7 @@ func buildQueryExecutor(cfg *config.Config, db *sql.DB, availableRoles []string,
 	return dbexec.NewSnapshotExecutor(queryExecutor)
 }
 
-func startSchemaManager(ctx context.Context, cfg *config.Config, logger *logging.Logger, db *sql.DB, limits *planner.PlanLimits, metrics *observability.SchemaRefreshMetrics, executor dbexec.QueryExecutor, effectiveDatabase string, availableRoles []string) (*schemarefresh.Manager, context.CancelFunc, error) {
+func startSchemaManager(ctx context.Context, cfg *config.Config, logger *logging.Logger, db *sql.DB, metrics *observability.SchemaRefreshMetrics, executor dbexec.QueryExecutor, effectiveDatabase string, availableRoles []string) (*schemarefresh.Manager, context.CancelFunc, error) {
 	var roleFromCtx func(context.Context) (string, bool)
 	if cfg.Server.Auth.DBRoleEnabled {
 		roleFromCtx = func(ctx context.Context) (string, bool) {
@@ -505,13 +495,11 @@ func startSchemaManager(ctx context.Context, cfg *config.Config, logger *logging
 		DB:                     db,
 		DatabaseName:           effectiveDatabase,
 		SchemaEntries:          dbEntries,
-		Limits:                 limits,
 		DefaultLimit:           cfg.Server.GraphQLDefaultLimit,
 		Logger:                 logger,
 		Metrics:                metrics,
 		MinInterval:            cfg.Server.SchemaRefreshMinInterval,
 		MaxInterval:            cfg.Server.SchemaRefreshMaxInterval,
-		GraphiQL:               cfg.Server.GraphiQLEnabled,
 		Filters:                cfg.SchemaFilters,
 		UUIDColumns:            cfg.TypeMappings.UUIDColumns,
 		TinyInt1BooleanColumns: cfg.TypeMappings.TinyInt1BooleanColumns,
@@ -545,39 +533,30 @@ func oidcAuthConfig(cfg *config.Config) middleware.OIDCAuthConfig {
 }
 
 func buildGraphQLHandler(cfg *config.Config, logger *logging.Logger, manager *schemarefresh.Manager, graphqlMetrics *observability.GraphQLMetrics, securityMetrics *observability.SecurityMetrics, executor dbexec.QueryExecutor, availableRoles []string) (http.Handler, error) {
-	graphqlHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		manager.HandlerForContext(r.Context()).ServeHTTP(w, r)
+	handler := gqlhandler.New(gqlhandler.Config{
+		Snapshots:    manager,
+		Executor:     executor,
+		Metrics:      graphqlMetrics,
+		MaxBodyBytes: cfg.Server.GraphQLMaxBodyBytes,
+		Limits: gqlrequest.Limits{
+			MaxQueryBytes: cfg.Server.GraphQLMaxQueryBytes,
+			MaxSelections: cfg.Server.GraphQLMaxSelections,
+		},
+		CostLimits: gqlcost.Limits{
+			MaxDepth:      cfg.Server.GraphQLMaxDepth,
+			MaxRows:       cfg.Server.GraphQLMaxRows,
+			MaxComplexity: cfg.Server.GraphQLMaxComplexity,
+		},
+		GraphiQL: cfg.Server.GraphiQLEnabled,
 	})
-
-	batchingHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := resolver.NewBatchingContext(r.Context())
-		graphqlHandler.ServeHTTP(w, r.WithContext(ctx))
-	})
-
-	tracingHandler := middleware.GraphQLTracingMiddleware()(batchingHandler)
-
-	metricsHandler := tracingHandler
-	if cfg.Observability.MetricsEnabled && graphqlMetrics != nil {
-		metricsHandler = middleware.GraphQLMetricsMiddleware(graphqlMetrics)(tracingHandler)
-		logger.Info("GraphQL metrics middleware enabled")
-	}
 
 	// Middleware order: OIDC auth runs outermost, then DB role extraction.
 	// DB role middleware must run after OIDC because it reads claims from the
 	// validated JWT token that OIDC places in context. The chain is:
-	//   request -> logging -> OIDC auth -> DB role -> request analysis -> request validation -> mutation tx -> metrics -> tracing -> batching -> graphql
-	baseHandler := metricsHandler
-	if executor != nil {
-		baseHandler = middleware.MutationTransactionMiddleware(executor)(baseHandler)
-		logger.Info("mutation transaction middleware enabled")
-	}
-
-	validationHandler := middleware.GraphQLRequestValidationMiddleware()(baseHandler)
-	analysisHandler := middleware.GraphQLRequestAnalysisMiddleware(manager)(validationHandler)
-
-	dbRoleHandler := analysisHandler
+	//   request -> logging -> OIDC auth -> DB role -> GraphQL handler
+	dbRoleHandler := handler
 	if cfg.Server.Auth.DBRoleEnabled {
-		dbRoleHandler = middleware.DBRoleMiddleware(cfg.Server.Auth.DBRoleClaimName, availableRoles)(analysisHandler)
+		dbRoleHandler = middleware.DBRoleMiddleware(cfg.Server.Auth.DBRoleClaimName, availableRoles)(handler)
 		logger.Info("database role middleware enabled")
 	}
 
@@ -765,7 +744,12 @@ func startServer(cfg *config.Config, logger *logging.Logger, srv *http.Server, s
 			slog.String("address", serverAddr),
 			slog.String("graphql_endpoint", "/graphql"),
 			slog.String("health_endpoint", "/health"),
+			slog.Int64("graphql_max_body_bytes", cfg.Server.GraphQLMaxBodyBytes),
+			slog.Int("graphql_max_query_bytes", cfg.Server.GraphQLMaxQueryBytes),
+			slog.Int("graphql_max_selections", cfg.Server.GraphQLMaxSelections),
 			slog.Int("graphql_max_depth", cfg.Server.GraphQLMaxDepth),
+			slog.Int("graphql_max_rows", cfg.Server.GraphQLMaxRows),
+			slog.Int("graphql_max_complexity", cfg.Server.GraphQLMaxComplexity),
 			slog.String("log_level", cfg.Observability.Logging.Level),
 			slog.String("log_format", cfg.Observability.Logging.Format),
 		}

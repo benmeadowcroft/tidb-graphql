@@ -96,7 +96,7 @@ func vectorConnectionFieldAST() *ast.Field {
 
 func TestBuildSchema_VectorSearchFieldGenerated(t *testing.T) {
 	docs := vectorDocsTable()
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{docs}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{docs}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	r.SetVectorSearchConfig(VectorSearchConfig{RequireIndex: true, MaxTopK: 100})
 
 	schema, err := r.BuildGraphQLSchema()
@@ -133,7 +133,7 @@ func TestBuildSchema_VectorSearchFieldGenerated(t *testing.T) {
 
 func TestBuildSchema_VectorSearchFieldGenerated_AutoEmbedding(t *testing.T) {
 	docs := vectorAutoEmbeddingDocsTable()
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{docs}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{docs}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	r.SetVectorSearchConfig(VectorSearchConfig{RequireIndex: true, MaxTopK: 100})
 
 	schema, err := r.BuildGraphQLSchema()
@@ -158,7 +158,7 @@ func TestVectorConnectionResolver_PaginatesWithAfterCursor(t *testing.T) {
 
 	docs := vectorDocsTable()
 	schema := &introspection.Schema{Tables: []introspection.Table{docs}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	r.SetVectorSearchConfig(VectorSearchConfig{RequireIndex: true, MaxTopK: 100, DefaultFirst: 2})
 
 	field := vectorConnectionFieldAST()
@@ -176,7 +176,7 @@ func TestVectorConnectionResolver_PaginatesWithAfterCursor(t *testing.T) {
 		AddRow(3, "third", 0.3)
 	expectQuery(t, mock, plan.Root.SQL, plan.Root.Args, rows)
 
-	resolverFn := r.makeVectorConnectionResolver(docs, docs.Columns[1])
+	resolverFn := r.makeVectorConnectionResolver(docs, docs.Columns[1], r.vectorSearch)
 	result, err := resolverFn(graphql.ResolveParams{
 		Args:    args,
 		Context: context.Background(),
@@ -238,7 +238,7 @@ func TestVectorConnectionResolver_TextMode(t *testing.T) {
 
 	docs := vectorAutoEmbeddingDocsTable()
 	schema := &introspection.Schema{Tables: []introspection.Table{docs}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	r.SetVectorSearchConfig(VectorSearchConfig{RequireIndex: true, MaxTopK: 100, DefaultFirst: 2})
 
 	field := vectorConnectionFieldAST()
@@ -257,7 +257,7 @@ func TestVectorConnectionResolver_TextMode(t *testing.T) {
 		AddRow(2, "second", 0.2)
 	expectQuery(t, mock, plan.Root.SQL, plan.Root.Args, rows)
 
-	resolverFn := r.makeVectorConnectionResolver(docs, docs.Columns[1])
+	resolverFn := r.makeVectorConnectionResolver(docs, docs.Columns[1], r.vectorSearch)
 	result, err := resolverFn(graphql.ResolveParams{
 		Args:    args,
 		Context: context.Background(),

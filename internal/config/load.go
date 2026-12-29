@@ -11,6 +11,9 @@ import (
 	"syscall"
 	"time"
 
+	"tidb-graphql/internal/gqlcost"
+	"tidb-graphql/internal/gqlrequest"
+
 	"github.com/mitchellh/mapstructure"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -260,9 +263,12 @@ func defineFlags() {
 
 		// Server flags
 		pflag.Int("server.port", 0, "HTTP server port")
-		pflag.Int("server.graphql_max_depth", 0, "Maximum GraphQL query depth limit")
-		pflag.Int("server.graphql_max_complexity", 0, "Maximum GraphQL query complexity limit")
-		pflag.Int("server.graphql_max_rows", 0, "Maximum estimated GraphQL rows per request")
+		pflag.Int64("server.graphql_max_body_bytes", 0, "Maximum size of a GraphQL request body in bytes")
+		pflag.Int("server.graphql_max_query_bytes", 0, "Maximum size of GraphQL query text in bytes")
+		pflag.Int("server.graphql_max_selections", 0, "Maximum fields and fragments selected in a GraphQL request")
+		pflag.Int("server.graphql_max_depth", 0, "Maximum depth of a GraphQL operation (0 = unlimited)")
+		pflag.Int("server.graphql_max_complexity", 0, "Maximum estimated fields in a GraphQL response (0 = unlimited)")
+		pflag.Int("server.graphql_max_rows", 0, "Maximum estimated rows a GraphQL operation returns (0 = unlimited)")
 		pflag.Int("server.graphql_default_limit", 0, "Default page size for GraphQL connection collection queries")
 		pflag.Bool("server.search.vector_require_index", false, "Require vector-search-capable indexes before exposing vector search fields")
 		pflag.Int("server.search.vector_max_top_k", 0, "Maximum allowed page size (first) for vector search connection fields")
@@ -388,9 +394,12 @@ func setDefaults(v *viper.Viper) {
 
 	// Server defaults
 	v.SetDefault("server.port", 8080)
-	v.SetDefault("server.graphql_max_depth", 5)
-	v.SetDefault("server.graphql_max_complexity", 0)
-	v.SetDefault("server.graphql_max_rows", 0)
+	v.SetDefault("server.graphql_max_body_bytes", gqlrequest.DefaultMaxBodyBytes)
+	v.SetDefault("server.graphql_max_query_bytes", gqlrequest.MaxQueryBytes)
+	v.SetDefault("server.graphql_max_selections", gqlrequest.DefaultMaxSelections)
+	v.SetDefault("server.graphql_max_depth", gqlcost.DefaultMaxDepth)
+	v.SetDefault("server.graphql_max_complexity", gqlcost.DefaultMaxComplexity)
+	v.SetDefault("server.graphql_max_rows", gqlcost.DefaultMaxRows)
 	v.SetDefault("server.graphql_default_limit", 100)
 	v.SetDefault("server.search.vector_require_index", true)
 	v.SetDefault("server.search.vector_max_top_k", 100)

@@ -20,8 +20,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
+	"tidb-graphql/internal/gqlhandler"
+	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/middleware"
-	"tidb-graphql/internal/resolver"
 	"tidb-graphql/internal/schemarefresh"
 	"tidb-graphql/internal/testutil/tidbcloud"
 )
@@ -306,13 +308,12 @@ func buildRoleGraphQLHandler(t *testing.T, testDB *tidbcloud.RoleTestDB, issuerU
 	})
 	require.NoError(t, err)
 
-	baseHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		manager.Handler().ServeHTTP(w, r)
-	})
-
-	batchingHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := resolver.NewBatchingContext(r.Context())
-		baseHandler.ServeHTTP(w, r.WithContext(ctx))
+	graphqlHandler := gqlhandler.New(gqlhandler.Config{
+		Snapshots:    manager,
+		Executor:     executor,
+		MaxBodyBytes: gqlrequest.DefaultMaxBodyBytes,
+		Limits:       gqlrequest.DefaultLimits(),
+		CostLimits:   gqlcost.DefaultLimits(),
 	})
 
 	authMiddleware, err := middleware.OIDCAuthMiddleware(middleware.OIDCAuthConfig{
@@ -324,7 +325,7 @@ func buildRoleGraphQLHandler(t *testing.T, testDB *tidbcloud.RoleTestDB, issuerU
 	}, nil)
 	require.NoError(t, err)
 
-	dbRoleHandler := middleware.DBRoleMiddleware("", availableRoles)(batchingHandler)
+	dbRoleHandler := middleware.DBRoleMiddleware("", availableRoles)(graphqlHandler)
 	return authMiddleware(dbRoleHandler)
 }
 

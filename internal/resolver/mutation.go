@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/nodeid"
 	"tidb-graphql/internal/planner"
@@ -25,7 +26,7 @@ import (
 	"tidb-graphql/internal/uuidutil"
 )
 
-func (r *Resolver) addTableMutations(fields graphql.Fields, table introspection.Table) graphql.Fields {
+func (r *Resolver) addTableMutations(owner string, fields graphql.Fields, table introspection.Table) graphql.Fields {
 	if table.IsView {
 		return fields
 	}
@@ -51,6 +52,7 @@ func (r *Resolver) addTableMutations(fields graphql.Fields, table introspection.
 		createInput := r.createInputType(table, insertableCols)
 		createSuccess := r.createSuccessType(table, tableType)
 		createResult := r.createResultUnion(table, createSuccess)
+		r.countAs(gqlcost.Plain, owner, "create"+typeName)
 		fields["create"+typeName] = &graphql.Field{
 			Type: graphql.NewNonNull(createResult),
 			Args: graphql.FieldConfigArgument{
@@ -72,6 +74,7 @@ func (r *Resolver) addTableMutations(fields graphql.Fields, table introspection.
 		args["set"] = &graphql.ArgumentConfig{
 			Type: updateInput,
 		}
+		r.countAs(gqlcost.Plain, owner, "update"+typeName)
 		fields["update"+typeName] = &graphql.Field{
 			Type:    graphql.NewNonNull(updateResult),
 			Args:    args,
@@ -83,6 +86,7 @@ func (r *Resolver) addTableMutations(fields graphql.Fields, table introspection.
 		deleteSuccess := r.deleteSuccessType(table, pkCols)
 		deleteResult := r.deleteResultUnion(table, deleteSuccess)
 		args := r.primaryKeyArgs()
+		r.countAs(gqlcost.Plain, owner, "delete"+typeName)
 		fields["delete"+typeName] = &graphql.Field{
 			Type:    graphql.NewNonNull(deleteResult),
 			Args:    args,
@@ -705,6 +709,7 @@ func (r *Resolver) sharedMutationErrorInterface() *graphql.Interface {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "MutationError", "message")
 	iface := graphql.NewInterface(graphql.InterfaceConfig{
 		Name: "MutationError",
 		Fields: graphql.Fields{
@@ -731,6 +736,7 @@ func (r *Resolver) sharedValidationErrorType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "InputValidationError", "message", "field")
 	obj := graphql.NewObject(graphql.ObjectConfig{
 		Name: "InputValidationError",
 		Fields: graphql.Fields{
@@ -757,6 +763,7 @@ func (r *Resolver) sharedConflictErrorType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "ConflictError", "message", "conflictingField")
 	obj := graphql.NewObject(graphql.ObjectConfig{
 		Name: "ConflictError",
 		Fields: graphql.Fields{
@@ -783,6 +790,7 @@ func (r *Resolver) sharedConstraintErrorType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "ConstraintError", "message")
 	obj := graphql.NewObject(graphql.ObjectConfig{
 		Name: "ConstraintError",
 		Fields: graphql.Fields{
@@ -808,6 +816,7 @@ func (r *Resolver) sharedPermissionErrorType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "PermissionError", "message")
 	obj := graphql.NewObject(graphql.ObjectConfig{
 		Name: "PermissionError",
 		Fields: graphql.Fields{
@@ -833,6 +842,7 @@ func (r *Resolver) sharedNotFoundErrorType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "NotFoundError", "message")
 	obj := graphql.NewObject(graphql.ObjectConfig{
 		Name: "NotFoundError",
 		Fields: graphql.Fields{
@@ -858,6 +868,7 @@ func (r *Resolver) sharedInternalErrorType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "InternalError", "message")
 	obj := graphql.NewObject(graphql.ObjectConfig{
 		Name: "InternalError",
 		Fields: graphql.Fields{
@@ -907,6 +918,7 @@ func (r *Resolver) createSuccessType(table introspection.Table, tableType *graph
 	}
 
 	fieldName := r.mutationEntityFieldName(table)
+	r.countAs(gqlcost.Row, typeName, fieldName)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name: typeName,
 		Fields: graphql.Fields{
@@ -934,6 +946,7 @@ func (r *Resolver) updateSuccessType(table introspection.Table, tableType *graph
 	}
 
 	fieldName := r.mutationEntityFieldName(table)
+	r.countAs(gqlcost.Row, typeName, fieldName)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name: typeName,
 		Fields: graphql.Fields{
@@ -975,6 +988,7 @@ func (r *Resolver) deleteSuccessType(table introspection.Table, pkCols []introsp
 		}
 	}
 
+	r.countAllAs(gqlcost.Value, typeName, fields)
 	objType := graphql.NewObject(graphql.ObjectConfig{
 		Name:   typeName,
 		Fields: fields,
@@ -1342,23 +1356,7 @@ func (r *Resolver) makeCreateResolver(table introspection.Table, insertable map[
 			return nil, err
 		}
 
-		requiredParentColumns := make([]string, 0)
-		for fieldName, rel := range plan.nestedFields {
-			childRows, ok := partitioned.nesteds[fieldName]
-			if !ok || len(childRows) == 0 {
-				continue
-			}
-			requiredParentColumns = append(requiredParentColumns, rel.LocalColumns...)
-		}
-		for fieldName, rel := range plan.m2mFields {
-			connectRows, ok := partitioned.m2mConnects[fieldName]
-			if !ok || len(connectRows) == 0 {
-				continue
-			}
-			requiredParentColumns = append(requiredParentColumns, rel.LocalColumns...)
-		}
-
-		parentRow, err := r.selectRowByPKWithRequiredColumns(p, table, pkCols, pkValues, requiredParentColumns, mc.Tx())
+		parentRow, err := r.selectRowByPK(p.Context, table, pkCols, pkValues, mc.Tx())
 		if err != nil {
 			return nil, err
 		}
@@ -1427,7 +1425,7 @@ func (r *Resolver) makeUpdateResolver(table introspection.Table, updatable map[s
 
 		setArg, hasSet := p.Args["set"]
 		if !hasSet || setArg == nil {
-			row, err := r.selectRowByPK(p, table, pkCols, pkValues, mc.Tx())
+			row, err := r.selectRowByPK(p.Context, table, pkCols, pkValues, mc.Tx())
 			if err != nil {
 				return nil, err
 			}
@@ -1441,7 +1439,7 @@ func (r *Resolver) makeUpdateResolver(table introspection.Table, updatable map[s
 			return nil, newMutationError("invalid set input", "invalid_input", 0)
 		}
 		if len(setMap) == 0 {
-			row, err := r.selectRowByPK(p, table, pkCols, pkValues, mc.Tx())
+			row, err := r.selectRowByPK(p.Context, table, pkCols, pkValues, mc.Tx())
 			if err != nil {
 				return nil, err
 			}
@@ -1478,7 +1476,7 @@ func (r *Resolver) makeUpdateResolver(table introspection.Table, updatable map[s
 			}, nil
 		}
 
-		row, err := r.selectRowByPK(p, table, pkCols, pkValues, mc.Tx())
+		row, err := r.selectRowByPK(p.Context, table, pkCols, pkValues, mc.Tx())
 		if err != nil {
 			return nil, err
 		}
@@ -1548,31 +1546,22 @@ func (r *Resolver) makeDeleteResolver(table introspection.Table, pkCols []intros
 	})
 }
 
-func (r *Resolver) selectRowByPK(p graphql.ResolveParams, table introspection.Table, pkCols []introspection.Column, pkValues map[string]interface{}, tx dbexec.TxExecutor) (map[string]interface{}, error) {
-	return r.selectRowByPKWithRequiredColumns(p, table, pkCols, pkValues, nil, tx)
-}
-
-func (r *Resolver) selectRowByPKWithRequiredColumns(p graphql.ResolveParams, table introspection.Table, pkCols []introspection.Column, pkValues map[string]interface{}, requiredColumns []string, tx dbexec.TxExecutor) (map[string]interface{}, error) {
-	field := firstFieldAST(p.Info.FieldASTs)
-	if field == nil {
-		return nil, fmt.Errorf("missing field AST in resolve params")
-	}
-	selected := planner.SelectedColumns(table, field, p.Info.Fragments)
-	selected = planner.EnsureColumns(table, selected, requiredColumns)
-
+// selectRowByPK reads the row a mutation returns, with all its columns. The mutation's own selections are on its result
+// types, not on the row.
+func (r *Resolver) selectRowByPK(ctx context.Context, table introspection.Table, pkCols []introspection.Column, pkValues map[string]interface{}, tx dbexec.TxExecutor) (map[string]interface{}, error) {
 	var query planner.SQLQuery
 	var err error
 	if len(pkCols) == 1 {
 		pk := &pkCols[0]
-		query, err = planner.PlanTableByPK(table, selected, pk, pkValues[pk.Name])
+		query, err = planner.PlanTableByPK(table, table.Columns, pk, pkValues[pk.Name])
 	} else {
-		query, err = planner.PlanTableByPKColumns(table, selected, pkCols, pkValues)
+		query, err = planner.PlanTableByPKColumns(table, table.Columns, pkCols, pkValues)
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := tx.QueryContext(p.Context, query.SQL, query.Args...)
+	rows, err := tx.QueryContext(ctx, query.SQL, query.Args...)
 	if err != nil {
 		return nil, normalizeMutationError(err)
 	}
@@ -1580,7 +1569,7 @@ func (r *Resolver) selectRowByPKWithRequiredColumns(p graphql.ResolveParams, tab
 		_ = rows.Close()
 	}()
 
-	results, err := scanRows(rows, selected)
+	results, err := scanRows(rows, table.Columns)
 	if err != nil {
 		return nil, err
 	}

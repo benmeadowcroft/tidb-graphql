@@ -26,7 +26,7 @@ Open **GraphiQL** at http://localhost:8080/graphql once all services are healthy
 ```graphql
 {
   shipping {
-    shipments(first: 10, orderBy: [{ createdAt: DESC }]) {
+    shipments(first: 10, orderBy: [{ databaseId: DESC }]) {
       nodes {
         databaseId
         trackingNumber
@@ -50,7 +50,7 @@ The `order` field on `Shipping_Shipment` traverses the cross-database FK back to
 {
   shipping {
     shipments(
-      where: { status: { eq: in_transit } }
+      where: { status: { eq: IN_TRANSIT } }
       first: 5
     ) {
       nodes {
@@ -103,13 +103,13 @@ The `shipments` field on `Store_Order` traverses back to `tidb_graphql_shipping`
 ```graphql
 {
   store {
-    orders(where: { status: { eq: shipped } }, first: 3) {
+    orders(where: { status: { eq: SHIPPED } }, first: 3) {
       totalCount
       nodes { databaseId total }
     }
   }
   shipping {
-    shipments(where: { status: { eq: delivered } }, first: 3) {
+    shipments(where: { status: { eq: DELIVERED } }, first: 3) {
       totalCount
       nodes { trackingNumber deliveredAt }
     }
@@ -126,7 +126,7 @@ The `node(id:)` field on the root query resolves any object by its opaque global
   node(id: "<paste an id from a previous query>") {
     id
     ... on Store_Order { total status }
-    ... on Shipping_Shipment { trackingNumber status }
+    ... on Shipping_Shipment { trackingNumber shipmentStatus: status }
   }
 }
 ```

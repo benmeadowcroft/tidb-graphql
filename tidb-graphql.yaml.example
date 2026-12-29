@@ -71,9 +71,9 @@ database:
 # Server configuration
 server:
   port: 8080
-  graphql_max_depth: 5         # Maximum GraphQL query depth
-  graphql_max_complexity: 0    # Maximum estimated complexity (0 = unlimited)
-  graphql_max_rows: 0          # Maximum estimated rows per request (0 = unlimited)
+  graphql_max_depth: 5             # Most levels of nested rows in an operation, plus one for columns (0 = unlimited)
+  graphql_max_complexity: 250000   # Most fields an operation could return (0 = unlimited)
+  graphql_max_rows: 100000         # Most rows an operation could return (0 = unlimited)
   graphql_default_limit: 100   # Default page size for GraphQL connection collection queries
   search:
     vector_require_index: true # Require vector indexes before exposing vector search fields

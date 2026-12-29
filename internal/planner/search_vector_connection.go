@@ -84,13 +84,6 @@ func PlanVectorSearchConnection(
 		options.schema = schema
 	}
 
-	if options.limits != nil {
-		cost := EstimateCost(field, args, defaultFirst, options.fragments)
-		if err := validateLimits(cost, *options.limits); err != nil {
-			return nil, err
-		}
-	}
-
 	if !introspection.IsVectorColumn(vectorColumn) {
 		return nil, fmt.Errorf("column %s is not a vector column", vectorColumn.Name)
 	}
@@ -188,6 +181,12 @@ type vectorWindow struct {
 	first    int
 	hasAfter bool
 	after    string
+}
+
+// VectorPageSize returns the number of rows a vector search will ask for, or an error if first is wrong.
+func VectorPageSize(args map[string]any, defaultFirst, maxTopK int) (int, error) {
+	window, err := parseVectorConnectionWindow(args, defaultFirst, maxTopK)
+	return window.first, err
 }
 
 func parseVectorConnectionWindow(args map[string]interface{}, defaultFirst, maxTopK int) (vectorWindow, error) {

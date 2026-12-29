@@ -21,6 +21,7 @@ import (
 
 	"tidb-graphql/internal/config"
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/naming"
 	"tidb-graphql/internal/nodeid"
@@ -331,6 +332,9 @@ func buildTestConfigFromEnv(port int, env []string) *config.Config {
 			ConnectionRetryInterval: 200 * time.Millisecond,
 		},
 		Server: config.ServerConfig{
+			GraphQLMaxBodyBytes:      gqlrequest.DefaultMaxBodyBytes,
+			GraphQLMaxQueryBytes:     gqlrequest.MaxQueryBytes,
+			GraphQLMaxSelections:     gqlrequest.DefaultMaxSelections,
 			Port:                     port,
 			GraphQLDefaultLimit:      100,
 			SchemaRefreshMinInterval: time.Second,

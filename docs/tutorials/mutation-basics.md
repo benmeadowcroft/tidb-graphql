@@ -70,7 +70,7 @@ mutation CreateOrder {
       userConnect: { byEmail: { email: "casey.doe@example.com" } }
       status: PROCESSING
       total: "59.97"
-      # Create line items inline — they are inserted atomically with the order.
+      # Create line items inline. They are inserted atomically with the order.
       orderItemsCreate: [
         {
           # Reference a product by its SKU instead of a raw foreign key.

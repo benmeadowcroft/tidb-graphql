@@ -7,12 +7,16 @@ import (
 	"time"
 
 	"github.com/graphql-go/graphql/language/lexer"
+	"github.com/graphql-go/graphql/language/parser"
 )
 
 func hashFor(t *testing.T, query, operationName string) string {
 	t.Helper()
-	analysis := AnalyzeEnvelope(Envelope{Query: query, OperationName: operationName})
-	for _, err := range []error{analysis.ParseError, analysis.SelectionError, analysis.ValidationError, analysis.HashError} {
+	analysis := AnalyzeEnvelope(Envelope{Query: query, OperationName: operationName}, DefaultLimits())
+	if analysis.Rejected != nil {
+		t.Fatalf("analysis of %q failed: %v", query, analysis.Rejected)
+	}
+	for _, err := range []error{analysis.ParseError, analysis.SelectionError, analysis.HashError} {
 		if err != nil {
 			t.Fatalf("analysis of %q failed: %v", query, err)
 		}
@@ -86,8 +90,8 @@ func TestOperationHash_DifferentOperation(t *testing.T) {
 // graphql-go v0.8.1 misreads a name that directly follows a non-ASCII comment.
 // The hash must describe the operation it parsed, which is the one that runs.
 func TestOperationHash_FollowsParserAfterNonASCIIComment(t *testing.T) {
-	plain := AnalyzeEnvelope(Envelope{Query: "{ u { id } }"})
-	commented := AnalyzeEnvelope(Envelope{Query: "{ u { # é\n id } }"})
+	plain := AnalyzeEnvelope(Envelope{Query: "{ u { id } }"}, DefaultLimits())
+	commented := AnalyzeEnvelope(Envelope{Query: "{ u { # é\n id } }"}, DefaultLimits())
 	if commented.ParseError != nil || commented.HashError != nil || commented.OperationHash == "" {
 		t.Fatalf("ParseError = %v, HashError = %v, OperationHash = %q", commented.ParseError, commented.HashError, commented.OperationHash)
 	}
@@ -105,7 +109,7 @@ func TestOperationHash_UndefinedFragment(t *testing.T) {
 		"used through a fragment":  `{ u { ...F } } fragment F on U { ...Missing }`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			analysis := AnalyzeEnvelope(Envelope{Query: query})
+			analysis := AnalyzeEnvelope(Envelope{Query: query}, DefaultLimits())
 			if analysis.HashError == nil || analysis.OperationHash != "" {
 				t.Fatalf("OperationHash = %q, HashError = %v, want no hash and an error", analysis.OperationHash, analysis.HashError)
 			}
@@ -154,20 +158,32 @@ var hashDocuments = map[string]func(size int) string{
 	},
 }
 
+// hasher returns a function that hashes the query. Some of these documents are over the limits on a request, so it
+// parses them directly.
+func hasher(t testing.TB, query string) func() (string, error) {
+	t.Helper()
+	doc, err := parser.Parse(parser.ParseParams{Source: query, Options: parser.ParseOptions{NoSource: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := selectOperation(doc, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragments := buildFragmentMap(doc)
+	return func() (string, error) { return operationHash(query, doc, op, fragments) }
+}
+
 func timeHash(t testing.TB, query string) time.Duration {
 	t.Helper()
-	analysis := AnalyzeEnvelope(Envelope{Query: query})
-	if analysis.OperationHash == "" {
-		t.Fatalf("no hash: parse=%v selection=%v validation=%v hash=%v",
-			analysis.ParseError, analysis.SelectionError, analysis.ValidationError, analysis.HashError)
-	}
+	hash := hasher(t, query)
 	best := time.Duration(0)
 	for i := 0; i < 5; i++ {
 		start := time.Now()
-		hash, err := operationHash(query, analysis.Document, analysis.Operation, analysis.Fragments)
+		got, err := hash()
 		elapsed := time.Since(start)
-		if err != nil || hash != analysis.OperationHash {
-			t.Fatalf("operationHash() = %q, %v, want %q", hash, err, analysis.OperationHash)
+		if err != nil || got == "" {
+			t.Fatalf("operationHash() = %q, %v", got, err)
 		}
 		if i == 0 || elapsed < best {
 			best = elapsed
@@ -192,19 +208,10 @@ func TestOperationHash_CostIsProportional(t *testing.T) {
 func BenchmarkOperationHash(b *testing.B) {
 	for name, build := range hashDocuments {
 		for _, size := range []int{10_000, 100_000} {
-			query := build(size)
-			analysis := AnalyzeEnvelope(Envelope{Query: query})
-			if analysis.OperationHash == "" {
-				b.Fatalf("no hash for %s", name)
-			}
-			b.Run(fmt.Sprintf("hash/%s/%dKB", name, size/1000), func(b *testing.B) {
+			hash := hasher(b, build(size))
+			b.Run(fmt.Sprintf("%s/%dKB", name, size/1000), func(b *testing.B) {
 				for b.Loop() {
-					_, _ = operationHash(query, analysis.Document, analysis.Operation, analysis.Fragments)
-				}
-			})
-			b.Run(fmt.Sprintf("analysis/%s/%dKB", name, size/1000), func(b *testing.B) {
-				for b.Loop() {
-					AnalyzeEnvelope(Envelope{Query: query})
+					_, _ = hash()
 				}
 			})
 		}

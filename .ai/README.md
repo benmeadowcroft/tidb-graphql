@@ -57,7 +57,8 @@ High changes also follow these steps.
    agent may review. It gets the request, the plan and the brief, not the owner's reasoning, and the
    record says why.
 3. **Triage.** The owner checks each finding against the code, then fixes it or rejects it with a
-   reason. Ben settles disagreements. The same rule covers plan and code reviews: every valid P0 and P1
+   reason. Ben settles disagreements. If a plan reviewer would choose a different design, the owner asks Ben
+   which to use before fixing any findings. The same rule covers plan and code reviews: every valid P0 and P1
    is fixed before moving on. Only Ben can waive a P1, in writing, and a P0 can't be waived. If triage
    changes the design materially, the changed part is reviewed again.
 4. **Approval.** Ben explicitly approves the plan as it stands after triage. A general request to
@@ -151,9 +152,19 @@ What shipped, what didn't, and any follow-up.
 ## Running a review
 
 Write a brief containing the original request, the path to the plan, the commit or file hash, and an
-instruction to follow the Reviewer brief in `.ai/README.md`. Leave out your own reasoning. Keep briefs
+instruction to follow the Reviewer brief in `.ai/README.md`. Quote the request in Ben's own words, because a
+paraphrase can turn a suggestion into a requirement. Leave out your own reasoning. Keep briefs
 and raw reviews outside the repository, or in `.ai/private/` for a vulnerability. In these commands,
 `$R` is that folder. Run them from the repository root.
+
+For a full plan review, put this between the request and the path to the plan, so that it is read first:
+
+```md
+Before opening the plan, read the original request and inspect the relevant existing code. Note the simplest
+design you would independently propose.
+
+Decisions Ben has already made: list them, or "none".
+```
 
 Claude asks Codex:
 
@@ -175,12 +186,21 @@ claude -p --tools "Read,Grep,Glob" --no-session-persistence < "$R/brief.md" > "$
 
 ## Reviewer brief
 
+For a full plan review, start with the design:
+
+> Treat solutions suggested in the request as options, not requirements. Name the strongest alternative to the
+> plan's most complex decision, what it improves and what it gives up, and say which you would choose. Skip
+> decisions Ben has already made. Then continue with the checklist.
+
+For every review:
+
 - Review only. Don't edit files.
 - State the commit or file hash reviewed.
 - Check the factual claims against the code.
 - For each finding give severity, file and line, and a concrete failure scenario. Most severe first.
   P0 is a serious defect or a wrong approach, P1 should be fixed before moving on, P2 is worth fixing,
   P3 is minor.
+- For each fix you suggest, say what it costs and whether accepting the risk is reasonable.
 - Report a vulnerability that the change didn't cause separately, so it can be kept private.
 - Say what you did not review.
 - Apply the checklist, skipping items that don't apply:

@@ -5,11 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql/driver"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"testing"
 	"time"
@@ -594,210 +593,56 @@ func TestRefreshOnce_Change_Rebuilds(t *testing.T) {
 	}
 }
 
-func TestHandlerForContext_RoleAwareSelection(t *testing.T) {
-	manager := &Manager{
-		roleSchemas: []string{"viewer"},
-		roleFromCtx: func(ctx context.Context) (string, bool) {
-			role, ok := ctx.Value(testRoleKey{}).(string)
-			return role, ok
-		},
-	}
-
-	defaultHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-	})
-	viewerHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-
-	manager.active.Store(&snapshotSet{
-		Default: &Snapshot{Handler: defaultHandler},
-		ByRole: map[string]*Snapshot{
-			"viewer": {Handler: viewerHandler},
-		},
-		Fingerprint: "fp",
-		BuiltAt:     time.Now(),
-	})
-
-	tests := []struct {
-		name       string
-		ctx        context.Context
-		wantStatus int
-	}{
-		{
-			name:       "known role uses role handler",
-			ctx:        context.WithValue(context.Background(), testRoleKey{}, "viewer"),
-			wantStatus: http.StatusOK,
-		},
-		{
-			name:       "unknown role forbidden",
-			ctx:        context.WithValue(context.Background(), testRoleKey{}, "admin"),
-			wantStatus: http.StatusForbidden,
-		},
-		{
-			name:       "missing role forbidden",
-			ctx:        context.Background(),
-			wantStatus: http.StatusForbidden,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/graphql", nil).WithContext(tt.ctx)
-			rec := httptest.NewRecorder()
-			manager.HandlerForContext(req.Context()).ServeHTTP(rec, req)
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("status mismatch: got %d want %d", rec.Code, tt.wantStatus)
-			}
-		})
-	}
-}
-
-func TestHandlerForContext_DefaultWhenRoleSchemasDisabled(t *testing.T) {
-	manager := &Manager{}
-	manager.active.Store(&snapshotSet{
-		Default: &Snapshot{
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusAccepted)
-			}),
-		},
-		ByRole:      map[string]*Snapshot{},
-		Fingerprint: "fp",
-		BuiltAt:     time.Now(),
-	})
-
-	req := httptest.NewRequest(http.MethodPost, "/graphql", nil)
-	rec := httptest.NewRecorder()
-	manager.HandlerForContext(req.Context()).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("status mismatch: got %d want %d", rec.Code, http.StatusAccepted)
-	}
-}
-
-func TestSnapshotForContext_RoleAwareSelection(t *testing.T) {
+func TestSelectSnapshot(t *testing.T) {
 	defaultSnapshot := &Snapshot{Fingerprint: "fp-default"}
 	viewerSnapshot := &Snapshot{Fingerprint: "fp-viewer"}
-
-	manager := &Manager{
-		roleSchemas: []string{"viewer"},
-		roleFromCtx: func(ctx context.Context) (string, bool) {
-			role, ok := ctx.Value(testRoleKey{}).(string)
-			return role, ok
-		},
-	}
-	manager.active.Store(&snapshotSet{
-		Default: defaultSnapshot,
-		ByRole: map[string]*Snapshot{
-			"viewer": viewerSnapshot,
-		},
+	state := &snapshotSet{
+		Default:     defaultSnapshot,
+		ByRole:      map[string]*Snapshot{"viewer": viewerSnapshot, "broken": nil},
 		Fingerprint: "fp-state",
 		BuiltAt:     time.Now(),
-	})
+	}
+	roleFromCtx := func(ctx context.Context) (string, bool) {
+		role, ok := ctx.Value(testRoleKey{}).(string)
+		return role, ok
+	}
+	withRole := func(role string) context.Context {
+		return context.WithValue(context.Background(), testRoleKey{}, role)
+	}
+	roles := []string{"viewer", "broken"}
 
 	tests := []struct {
-		name            string
-		ctx             context.Context
-		useNilRoleFunc  bool
-		wantOK          bool
-		wantRole        string
-		wantFingerprint string
-		wantSnapshot    *Snapshot
+		name    string
+		manager *Manager
+		state   *snapshotSet
+		ctx     context.Context
+		want    Selection
+		wantErr error
 	}{
-		{
-			name:            "known role returns role snapshot",
-			ctx:             context.WithValue(context.Background(), testRoleKey{}, "viewer"),
-			wantOK:          true,
-			wantRole:        "viewer",
-			wantFingerprint: "fp-state",
-			wantSnapshot:    viewerSnapshot,
-		},
-		{
-			name:            "missing role fails closed",
-			ctx:             context.Background(),
-			wantOK:          false,
-			wantRole:        "",
-			wantFingerprint: "fp-state",
-			wantSnapshot:    nil,
-		},
-		{
-			name:            "unknown role fails closed",
-			ctx:             context.WithValue(context.Background(), testRoleKey{}, "admin"),
-			wantOK:          false,
-			wantRole:        "admin",
-			wantFingerprint: "fp-state",
-			wantSnapshot:    nil,
-		},
-		{
-			name:            "nil role extractor fails closed",
-			ctx:             context.WithValue(context.Background(), testRoleKey{}, "viewer"),
-			useNilRoleFunc:  true,
-			wantOK:          false,
-			wantRole:        "",
-			wantFingerprint: "fp-state",
-			wantSnapshot:    nil,
-		},
+		{"known role", &Manager{roleSchemas: roles, roleFromCtx: roleFromCtx}, state, withRole("viewer"), Selection{viewerSnapshot, "viewer", "fp-state"}, nil},
+		{"missing role", &Manager{roleSchemas: roles, roleFromCtx: roleFromCtx}, state, context.Background(), Selection{}, ErrRoleSchemaNotAvailable},
+		{"empty role", &Manager{roleSchemas: roles, roleFromCtx: roleFromCtx}, state, withRole(""), Selection{}, ErrRoleSchemaNotAvailable},
+		{"unknown role", &Manager{roleSchemas: roles, roleFromCtx: roleFromCtx}, state, withRole("admin"), Selection{}, ErrRoleSchemaNotAvailable},
+		{"role without a snapshot", &Manager{roleSchemas: roles, roleFromCtx: roleFromCtx}, state, withRole("broken"), Selection{}, ErrRoleSchemaNotAvailable},
+		{"no way to find the role", &Manager{roleSchemas: roles}, state, withRole("viewer"), Selection{}, ErrRoleSchemaNotAvailable},
+		{"role schemas disabled", &Manager{}, state, withRole("viewer"), Selection{defaultSnapshot, "default", "fp-state"}, nil},
+		{"role schemas disabled, no snapshot", &Manager{}, &snapshotSet{}, context.Background(), Selection{}, ErrSchemaNotReady},
+		{"nothing built yet", &Manager{}, nil, context.Background(), Selection{}, ErrSchemaNotReady},
+		{"nothing built yet, with roles", &Manager{roleSchemas: roles, roleFromCtx: roleFromCtx}, nil, withRole("viewer"), Selection{}, ErrSchemaNotReady},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			originalRoleFromCtx := manager.roleFromCtx
-			if tt.useNilRoleFunc {
-				manager.roleFromCtx = nil
-			} else {
-				manager.roleFromCtx = originalRoleFromCtx
+			if tt.state != nil {
+				tt.manager.active.Store(tt.state)
 			}
-			snapshot, role, fingerprint, ok := manager.SnapshotForContext(tt.ctx)
-			if ok != tt.wantOK {
-				t.Fatalf("ok mismatch: got %v want %v", ok, tt.wantOK)
+			got, err := tt.manager.SelectSnapshot(tt.ctx)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
 			}
-			if role != tt.wantRole {
-				t.Fatalf("role mismatch: got %q want %q", role, tt.wantRole)
+			if got != tt.want {
+				t.Fatalf("selection = %+v, want %+v", got, tt.want)
 			}
-			if fingerprint != tt.wantFingerprint {
-				t.Fatalf("fingerprint mismatch: got %q want %q", fingerprint, tt.wantFingerprint)
-			}
-			if snapshot != tt.wantSnapshot {
-				t.Fatalf("snapshot mismatch: got %v want %v", snapshot, tt.wantSnapshot)
-			}
-			manager.roleFromCtx = originalRoleFromCtx
 		})
-	}
-}
-
-func TestSnapshotForContext_DefaultRoleWhenRoleSchemasDisabled(t *testing.T) {
-	defaultSnapshot := &Snapshot{Fingerprint: "fp-default"}
-	manager := &Manager{}
-	manager.active.Store(&snapshotSet{
-		Default:     defaultSnapshot,
-		ByRole:      map[string]*Snapshot{},
-		Fingerprint: "fp-state",
-		BuiltAt:     time.Now(),
-	})
-
-	snapshot, role, fingerprint, ok := manager.SnapshotForContext(context.Background())
-	if !ok {
-		t.Fatalf("expected SnapshotForContext to succeed when role schemas disabled")
-	}
-	if snapshot != defaultSnapshot {
-		t.Fatalf("snapshot mismatch: got %v want %v", snapshot, defaultSnapshot)
-	}
-	if role != "default" {
-		t.Fatalf("role mismatch: got %q want %q", role, "default")
-	}
-	if fingerprint != "fp-state" {
-		t.Fatalf("fingerprint mismatch: got %q want %q", fingerprint, "fp-state")
-	}
-}
-
-func TestHandlerForContext_StateNotReady(t *testing.T) {
-	manager := &Manager{}
-	req := httptest.NewRequest(http.MethodPost, "/graphql", nil)
-	rec := httptest.NewRecorder()
-
-	manager.HandlerForContext(req.Context()).ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status mismatch: got %d want %d", rec.Code, http.StatusServiceUnavailable)
 	}
 }
 

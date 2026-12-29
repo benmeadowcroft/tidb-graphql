@@ -13,7 +13,7 @@ func TestAnalyzeEnvelope_Metadata(t *testing.T) {
 		wantVars          int
 		wantParseErr      bool
 		wantSelectionErr  bool
-		wantValidationErr bool
+		wantRejected      bool
 		wantResolvedName  string
 		wantOperationHash bool
 	}{
@@ -86,7 +86,7 @@ func TestAnalyzeEnvelope_Metadata(t *testing.T) {
 					}
 				}
 			}`,
-			wantValidationErr: true,
+			wantRejected: true,
 		},
 		{
 			name: "reject future @asOf",
@@ -95,12 +95,12 @@ func TestAnalyzeEnvelope_Metadata(t *testing.T) {
 					id
 				}
 			}`,
-			wantValidationErr: true,
+			wantRejected: true,
 		},
 		{
 			name:         "empty query",
 			query:        "",
-			wantParseErr: false,
+			wantRejected: true,
 		},
 	}
 
@@ -109,17 +109,17 @@ func TestAnalyzeEnvelope_Metadata(t *testing.T) {
 			analysis := AnalyzeEnvelope(Envelope{
 				Query:         tt.query,
 				OperationName: tt.operationName,
-			})
+			}, DefaultLimits())
 			if (analysis.ParseError != nil) != tt.wantParseErr {
 				t.Fatalf("ParseError presence = %v, want %v (err=%v)", analysis.ParseError != nil, tt.wantParseErr, analysis.ParseError)
 			}
 			if (analysis.SelectionError != nil) != tt.wantSelectionErr {
 				t.Fatalf("SelectionError presence = %v, want %v (err=%v)", analysis.SelectionError != nil, tt.wantSelectionErr, analysis.SelectionError)
 			}
-			if (analysis.ValidationError != nil) != tt.wantValidationErr {
-				t.Fatalf("ValidationError presence = %v, want %v (err=%v)", analysis.ValidationError != nil, tt.wantValidationErr, analysis.ValidationError)
+			if (analysis.Rejected != nil) != tt.wantRejected {
+				t.Fatalf("Rejected presence = %v, want %v (err=%v)", analysis.Rejected != nil, tt.wantRejected, analysis.Rejected)
 			}
-			if tt.wantParseErr || tt.wantSelectionErr || tt.wantValidationErr {
+			if tt.wantParseErr || tt.wantSelectionErr || tt.wantRejected {
 				return
 			}
 			if analysis.OperationType != tt.wantType {
@@ -153,12 +153,12 @@ func TestAnalyzeEnvelope_ValidatesAsOfVariables(t *testing.T) {
 		}`,
 		OperationName: "Q",
 		VariablesRaw:  []byte(`{"offset":10}`),
-	})
-	if analysis.ValidationError == nil {
+	}, DefaultLimits())
+	if analysis.Rejected == nil {
 		t.Fatalf("expected validation error for positive offset variable")
 	}
-	if got, want := analysis.ValidationError.Error(), "@asOf offsetSeconds must be less than or equal to 0"; got != want {
-		t.Fatalf("ValidationError = %q, want %q", got, want)
+	if got, want := analysis.Rejected.Error(), "@asOf offsetSeconds must be less than or equal to 0"; got != want {
+		t.Fatalf("Rejected = %q, want %q", got, want)
 	}
 }
 
@@ -178,7 +178,7 @@ func TestAnalyzeEnvelope_FragmentCycleSafe(t *testing.T) {
 			}
 		}
 	`
-	analysis := AnalyzeEnvelope(Envelope{Query: query})
+	analysis := AnalyzeEnvelope(Envelope{Query: query}, DefaultLimits())
 	if analysis.ParseError != nil || analysis.SelectionError != nil {
 		t.Fatalf("unexpected parse/selection errors: parse=%v selection=%v", analysis.ParseError, analysis.SelectionError)
 	}
@@ -198,8 +198,8 @@ func TestOperationHash_WhitespaceAndCommentsInsensitive(t *testing.T) {
 		query GetUsers { users { id name } }
 	`
 
-	a := AnalyzeEnvelope(Envelope{Query: query1, OperationName: "GetUsers"})
-	b := AnalyzeEnvelope(Envelope{Query: query2, OperationName: "GetUsers"})
+	a := AnalyzeEnvelope(Envelope{Query: query1, OperationName: "GetUsers"}, DefaultLimits())
+	b := AnalyzeEnvelope(Envelope{Query: query2, OperationName: "GetUsers"}, DefaultLimits())
 	if a.OperationHash == "" || b.OperationHash == "" {
 		t.Fatalf("expected non-empty operation hashes")
 	}
@@ -213,8 +213,8 @@ func TestOperationHash_MultiOperationSelection(t *testing.T) {
 		query A { users { id } }
 		query B { posts { id title } }
 	`
-	a := AnalyzeEnvelope(Envelope{Query: query, OperationName: "A"})
-	b := AnalyzeEnvelope(Envelope{Query: query, OperationName: "B"})
+	a := AnalyzeEnvelope(Envelope{Query: query, OperationName: "A"}, DefaultLimits())
+	b := AnalyzeEnvelope(Envelope{Query: query, OperationName: "B"}, DefaultLimits())
 	if a.OperationHash == "" || b.OperationHash == "" {
 		t.Fatalf("expected non-empty hashes for selected operations")
 	}

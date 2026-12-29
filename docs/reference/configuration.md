@@ -264,9 +264,12 @@ database:
 ## server
 
 - `server.port` (int, default: `8080`)
-- `server.graphql_max_depth` (int, default: `5`)
-- `server.graphql_max_complexity` (int, default: `0` = unlimited)
-- `server.graphql_max_rows` (int, default: `0` = unlimited)
+- `server.graphql_max_body_bytes` (int, default: `4194304`) - largest `/graphql` request body, including variables
+- `server.graphql_max_query_bytes` (int, default and maximum: `262144`) - longest query text. Variables don't count, so send large values in them
+- `server.graphql_max_selections` (int, default: `5000`) - most fields, inline fragments and fragment spreads in a request. A fragment counts again everywhere it is used, and every operation in the request counts
+- `server.graphql_max_depth` (int, default: `5`; `0` = unlimited) - most levels of nested rows in an operation, plus one for their columns
+- `server.graphql_max_rows` (int, default: `100000`; `0` = unlimited) - most rows an operation could return
+- `server.graphql_max_complexity` (int, default: `250000`; `0` = unlimited) - most fields an operation could return, over all its rows
 - `server.graphql_default_limit` (int, default: `100`) - default forward page size (`first` when omitted) for root and relationship connection collection fields
 - `server.search.vector_require_index` (bool, default: `true`) - require a vector-search-capable index before exposing vector search root fields
 - `server.search.vector_max_top_k` (int, default: `100`) - maximum allowed `first` value for vector search connection fields
@@ -278,6 +281,8 @@ database:
 - `server.shutdown_timeout` (duration, default: `30s`)
 - `server.health_check_timeout` (duration, default: `2s`)
 - `server.graphiql_enabled` (bool, default: `false`)
+
+`graphql_max_body_bytes`, `graphql_max_query_bytes` and `graphql_max_selections` are checked before a query is validated, must be greater than zero and can't be turned off. See [request limits](endpoints.md#request-limits). The next three limit what an operation asks for. See [operation limits](endpoints.md#operation-limits).
 
 Authentication (under `server.auth`):
 - `server.auth.oidc_enabled` (bool, default: `false`)

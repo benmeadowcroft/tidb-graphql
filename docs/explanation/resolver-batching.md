@@ -24,8 +24,8 @@ Core flow:
 2. `seedBatchRows(...)` stamps each row with an internal parent key and stores rows in the request batch state.
 3. Child relationship resolver calls its `tryBatch*` helper.
 4. Helper gathers all relevant parent keys, builds a batched SQL plan, executes it, and groups results by `__batch_parent_id`.
-5. Grouped results are cached in request state; sibling resolver calls hit cache.
-6. Returned child rows are seeded again so deeper nesting can batch too.
+5. The batch's result is kept in request state, and sibling resolver calls read it from there.
+6. For connections, every row the batch returned, for all parents, becomes one group, so the next level down is fetched for all of them together.
 
 ```mermaid
 flowchart LR
@@ -35,9 +35,19 @@ flowchart LR
   D --> E["Child resolver calls tryBatch* helper"]
   E --> F["Planner builds batch SQL"]
   F --> G["Group by __batch_parent_id"]
-  G --> H["Cache grouped results in batch state"]
-  H --> I["Return per-parent rows and seed nested rows"]
+  G --> H["For connections, make one group of every returned row"]
+  H --> I["Keep the result in batch state"]
+  I --> J["Return per-parent rows"]
+  J --> E
 ```
+
+## Batch identity and results
+
+A batch is named by everything that decides what it returns: the group of parents it is for, the relationship's field name, the arguments, the selected columns and the `@asOf` time. Two fields share a batch only if all of these match, so two links to the same table (such as `author` and `editor`) never share one.
+
+The rows a connection batch returns form a single group named after that batch, which keeps the number of statements down in deep queries. For example, users of companies of regions need three statements, however many regions and companies there are (up to the chunk size below). The extra row fetched to compute `hasNextPage` is not part of the group. Rows of many-to-one fields don't form groups, so relationships below them are not batched. Two root fields always start separate groups.
+
+A batch has one result for the whole request. If any of its statements fails, nothing it fetched is used, and every field that needed it reports the error with its own path. It is not run again until the next request.
 
 ## Resolver matrix
 
@@ -75,10 +85,9 @@ Fallback changes round-trip count, not response correctness.
 ## Performance mechanics
 
 - Parent key lists are chunked by `batchMaxInClause` (currently `1000`) to avoid oversized `IN` lists.
-- Batch caches are keyed by relation identity + relevant arguments + selected columns + parent scope, so sibling field resolutions in one request reuse work.
 - Query-count intuition:
   - without batching: `users(first: 100)` + nested relationship can trigger ~100 child queries.
-  - with batching: the same nested field usually triggers one query per chunk (often 1).
+  - with batching: the same nested field triggers one query per chunk of distinct parent values (often 1). Fields with different arguments or columns need their own.
   - connection fields may still run additional per-parent count or aggregate queries if `totalCount` or `aggregate` is requested.
 - Batching reduces SQL round trips; it does not reduce returned data volume by itself.
 

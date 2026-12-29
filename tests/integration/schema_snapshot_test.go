@@ -5,12 +5,16 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"tidb-graphql/internal/dbexec"
+	"tidb-graphql/internal/gqlcost"
+	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/naming"
 	"tidb-graphql/internal/schemafilter"
 	"tidb-graphql/internal/schemarefresh"
@@ -105,7 +109,44 @@ func buildSnapshotSchema(t *testing.T, testDB *tidbcloud.TestDB, cfg schemarefre
 
 	result, err := schemarefresh.BuildSchema(context.Background(), cfg)
 	require.NoError(t, err)
+	checkIntrospectionCount(t, result)
 	return result.GraphQLSchema
+}
+
+// checkIntrospectionCount checks that the queries tools use to read the schema are within its budget, and that they are
+// counted correctly.
+func checkIntrospectionCount(t *testing.T, result *schemarefresh.BuildSchemaResult) {
+	t.Helper()
+	const internal = "../../internal/"
+	for _, file := range []string{"gqlcost/introspection.graphql", "resolver/testdata/introspection/graphiql.graphql", "resolver/testdata/introspection/playground.graphql"} {
+		query, err := os.ReadFile(internal + file)
+		require.NoError(t, err)
+		request := gqlrequest.AnalyzeEnvelope(gqlrequest.Envelope{Query: string(query)}, gqlrequest.DefaultLimits())
+		assert.Nil(t, result.Costs.Check(request, gqlcost.DefaultLimits()), file)
+
+		response := graphql.Do(graphql.Params{Schema: result.GraphQLSchema, RequestString: string(query)})
+		require.Empty(t, response.Errors)
+		body, err := json.Marshal(response.Data)
+		require.NoError(t, err)
+		var data any
+		require.NoError(t, json.Unmarshal(body, &data))
+		assert.Equal(t, countResponseFields(data), result.Costs.CountIntrospection(request, math.MaxInt-1), file)
+	}
+}
+
+func countResponseFields(value any) int {
+	count := 0
+	switch value := value.(type) {
+	case map[string]any:
+		for _, child := range value {
+			count += 1 + countResponseFields(child)
+		}
+	case []any:
+		for _, child := range value {
+			count += countResponseFields(child)
+		}
+	}
+	return count
 }
 
 func checkSchemaSnapshot(t *testing.T, schema graphql.Schema, file string, testDBs ...*tidbcloud.TestDB) {

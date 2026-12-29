@@ -31,7 +31,6 @@ type RelationshipContext struct {
 type planOptions struct {
 	relationship *RelationshipContext
 	schema       *introspection.Schema
-	limits       *PlanLimits
 	fragments    map[string]ast.Definition
 	defaultLimit int
 }
@@ -52,13 +51,6 @@ func applyOptions(opts []PlanOption) *planOptions {
 func WithRelationship(ctx RelationshipContext) PlanOption {
 	return func(o *planOptions) {
 		o.relationship = &ctx
-	}
-}
-
-// WithLimits enforces planner cost limits for a query.
-func WithLimits(limits PlanLimits) PlanOption {
-	return func(o *planOptions) {
-		o.limits = &limits
 	}
 }
 
@@ -93,20 +85,8 @@ func PlanQuery(dbSchema *introspection.Schema, field *ast.Field, args map[string
 
 	options := applyOptions(opts)
 
-	defaultLimit := DefaultListLimit
-	if options.defaultLimit > 0 {
-		defaultLimit = options.defaultLimit
-	}
-
 	if err := validatePaginationArgs(args); err != nil {
 		return nil, err
-	}
-
-	if options.limits != nil {
-		cost := EstimateCost(field, args, defaultLimit, options.fragments)
-		if err := validateLimits(cost, *options.limits); err != nil {
-			return nil, err
-		}
 	}
 
 	if options.relationship != nil {
@@ -325,6 +305,7 @@ func SelectedColumns(table introspection.Table, field *ast.Field, fragments map[
 	}
 
 	selected := make(map[string]struct{})
+	visitedFragments := make(map[string]struct{})
 
 	var visitSelections func(selections []ast.Selection)
 	visitSelections = func(selections []ast.Selection) {
@@ -354,6 +335,9 @@ func SelectedColumns(table introspection.Table, field *ast.Field, fragments map[
 				if fragments == nil || sel.Name == nil {
 					continue
 				}
+				if _, seen := visitedFragments[sel.Name.Value]; seen {
+					continue
+				}
 				def, ok := fragments[sel.Name.Value]
 				if !ok {
 					continue
@@ -362,6 +346,7 @@ func SelectedColumns(table introspection.Table, field *ast.Field, fragments map[
 				if !ok || fragment.SelectionSet == nil {
 					continue
 				}
+				visitedFragments[sel.Name.Value] = struct{}{}
 				visitSelections(fragment.SelectionSet.Selections)
 			}
 		}
@@ -420,6 +405,8 @@ func SelectedColumnsForConnection(table introspection.Table, field *ast.Field, f
 
 	selected := make(map[string]struct{})
 	visitedFragments := make(map[string]struct{})
+	// Separate from visitedFragments: finding nodes in a fragment doesn't collect its columns.
+	collectedFragments := make(map[string]struct{})
 
 	var visitConnectionSelections func(selections []ast.Selection)
 	visitConnectionSelections = func(selections []ast.Selection) {
@@ -431,12 +418,12 @@ func SelectedColumnsForConnection(table introspection.Table, field *ast.Field, f
 				}
 				switch sel.Name.Value {
 				case "nodes":
-					collectColumnFields(sel, columnByField, relationshipByField, selected, fragments)
+					collectColumnFields(sel, columnByField, relationshipByField, selected, fragments, collectedFragments)
 					if sel.SelectionSet != nil {
 						visitConnectionSelections(sel.SelectionSet.Selections)
 					}
 				case "node":
-					collectColumnFields(sel, columnByField, relationshipByField, selected, fragments)
+					collectColumnFields(sel, columnByField, relationshipByField, selected, fragments, collectedFragments)
 				case "edges":
 					if sel.SelectionSet != nil {
 						visitConnectionSelections(sel.SelectionSet.Selections)
@@ -504,13 +491,15 @@ func SelectedColumnsForConnection(table introspection.Table, field *ast.Field, f
 	return columns
 }
 
-// collectColumnFields extracts column names from a field's selection set.
+// collectColumnFields extracts column names from a field's selection set. It skips
+// the fragments in collected, and adds the ones it reads.
 func collectColumnFields(
 	field *ast.Field,
 	columnByField map[string]string,
 	relationshipByField map[string][]string,
 	selected map[string]struct{},
 	fragments map[string]ast.Definition,
+	collected map[string]struct{},
 ) {
 	if field == nil || field.SelectionSet == nil {
 		return
@@ -541,6 +530,9 @@ func collectColumnFields(
 				if fragments == nil || s.Name == nil {
 					continue
 				}
+				if _, seen := collected[s.Name.Value]; seen {
+					continue
+				}
 				def, ok := fragments[s.Name.Value]
 				if !ok {
 					continue
@@ -549,6 +541,7 @@ func collectColumnFields(
 				if !ok || frag.SelectionSet == nil {
 					continue
 				}
+				collected[s.Name.Value] = struct{}{}
 				visit(frag.SelectionSet.Selections)
 			}
 		}

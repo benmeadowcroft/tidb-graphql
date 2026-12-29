@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/planner"
 	"tidb-graphql/internal/scalars"
@@ -9,11 +10,28 @@ import (
 	"github.com/graphql-go/graphql/language/ast"
 )
 
-func firstFieldAST(fields []*ast.Field) *ast.Field {
-	if len(fields) == 0 {
+// mergeFieldASTs returns one field that selects everything the copies of a field select, in query order. Validation has
+// already checked that the copies have the same name and arguments, so those come from the first. The copies belong to
+// the parsed query, which is shared, so they are never changed.
+func mergeFieldASTs(copies []*ast.Field) *ast.Field {
+	if len(copies) == 0 {
 		return nil
 	}
-	return fields[0]
+	if len(copies) == 1 {
+		return copies[0]
+	}
+
+	merged := *copies[0]
+	selections := []ast.Selection{}
+	for _, field := range copies {
+		if field.SelectionSet != nil {
+			selections = append(selections, field.SelectionSet.Selections...)
+		}
+	}
+	if len(selections) > 0 {
+		merged.SelectionSet = &ast.SelectionSet{Kind: copies[0].SelectionSet.Kind, Loc: copies[0].SelectionSet.Loc, Selections: selections}
+	}
+	return &merged
 }
 
 func (r *Resolver) orderByArgType(table introspection.Table) graphql.Input {
@@ -346,6 +364,7 @@ func (r *Resolver) nodeInterfaceType() *graphql.Interface {
 		return cached
 	}
 
+	r.countAs(gqlcost.Value, "Node", "id")
 	nodeInterface := graphql.NewInterface(graphql.InterfaceConfig{
 		Name: "Node",
 		Fields: graphql.Fields{
@@ -386,6 +405,7 @@ func (r *Resolver) getPageInfoType() *graphql.Object {
 		return cached
 	}
 
+	r.countAs(gqlcost.Plain, "PageInfo", "hasNextPage", "hasPreviousPage", "startCursor", "endCursor")
 	pageInfo := graphql.NewObject(graphql.ObjectConfig{
 		Name: "PageInfo",
 		Fields: graphql.Fields{
@@ -425,6 +445,8 @@ func (r *Resolver) buildEdgeType(table introspection.Table, tableType *graphql.O
 	}
 	r.mu.RUnlock()
 
+	r.countAs(gqlcost.EdgeNode, typeName, "node")
+	r.countAs(gqlcost.Plain, typeName, "cursor")
 	edgeType := graphql.NewObject(graphql.ObjectConfig{
 		Name: typeName,
 		Fields: graphql.Fields{
@@ -463,6 +485,9 @@ func (r *Resolver) buildConnectionType(table introspection.Table, tableType *gra
 	pageInfo := r.getPageInfoType()
 	aggregateType := r.buildAggregateFieldsType(table)
 
+	r.countAs(gqlcost.Nodes, typeName, "nodes")
+	r.countAs(gqlcost.Edges, typeName, "edges")
+	r.countAs(gqlcost.Plain, typeName, "pageInfo", "totalCount", "aggregate")
 	connType := graphql.NewObject(graphql.ObjectConfig{
 		Name: typeName,
 		Fields: graphql.Fields{
@@ -500,7 +525,7 @@ func (r *Resolver) buildConnectionType(table introspection.Table, tableType *gra
 					if !ok || cr == nil {
 						return map[string]interface{}{"count": 0}, nil
 					}
-					field := firstFieldAST(p.Info.FieldASTs)
+					field := mergeFieldASTs(p.Info.FieldASTs)
 					selection := planner.ParseAggregateSelection(table, field, p.Info.Fragments)
 					return cr.aggregate(selection)
 				},
@@ -533,6 +558,8 @@ func (r *Resolver) buildVectorEdgeType(table introspection.Table, vectorCol intr
 	}
 	r.mu.RUnlock()
 
+	r.countAs(gqlcost.EdgeNode, typeName, "node")
+	r.countAs(gqlcost.Plain, typeName, "cursor", "distance", "rank")
 	edgeType := graphql.NewObject(graphql.ObjectConfig{
 		Name: typeName,
 		Fields: graphql.Fields{
@@ -575,6 +602,9 @@ func (r *Resolver) buildVectorConnectionType(table introspection.Table, vectorCo
 	edgeType := r.buildVectorEdgeType(table, vectorCol, tableType)
 	pageInfo := r.getPageInfoType()
 
+	r.countAs(gqlcost.Nodes, typeName, "nodes")
+	r.countAs(gqlcost.Edges, typeName, "edges")
+	r.countAs(gqlcost.Plain, typeName, "pageInfo")
 	connType := graphql.NewObject(graphql.ObjectConfig{
 		Name: typeName,
 		Fields: graphql.Fields{

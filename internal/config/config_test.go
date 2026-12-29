@@ -6,7 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"tidb-graphql/internal/gqlcost"
+
+	"github.com/mitchellh/mapstructure"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDatabaseConfig_DSN(t *testing.T) {
@@ -117,9 +122,7 @@ func TestConfig_Validate(t *testing.T) {
 					MaxIdle: 5,
 				},
 			},
-			Server: ServerConfig{
-				Port: 8080,
-			},
+			Server: validServerConfig(),
 			Observability: ObservabilityConfig{
 				Logging: LoggingConfig{
 					Level:  "info",
@@ -649,6 +652,26 @@ func TestConfig_Validate(t *testing.T) {
 		assert.True(t, found, "expected warning that admin token is ignored when OIDC is enabled")
 	})
 
+	t.Run("GraphQL request size limits", func(t *testing.T) {
+		for name, change := range map[string]func(*ServerConfig){
+			"graphql_max_body_bytes":  func(s *ServerConfig) { s.GraphQLMaxBodyBytes = 0 },
+			"graphql_max_query_bytes": func(s *ServerConfig) { s.GraphQLMaxQueryBytes = 0 },
+			"graphql_max_selections":  func(s *ServerConfig) { s.GraphQLMaxSelections = 0 },
+			"between 1 and 262144":    func(s *ServerConfig) { s.GraphQLMaxQueryBytes = 262145 },
+			"max_body_bytes must be":  func(s *ServerConfig) { s.GraphQLMaxBodyBytes = -1 },
+		} {
+			cfg := validConfig()
+			change(&cfg.Server)
+			result := cfg.Validate()
+			assert.Len(t, result.Errors, 1, name)
+			assert.Contains(t, result.Error(), name)
+		}
+
+		cfg := validConfig()
+		cfg.Server.GraphQLMaxBodyBytes, cfg.Server.GraphQLMaxQueryBytes, cfg.Server.GraphQLMaxSelections = 1, 1, 1
+		assert.False(t, cfg.Validate().HasErrors())
+	})
+
 	t.Run("negative GraphQL limits invalid", func(t *testing.T) {
 		cfg := validConfig()
 		cfg.Server.GraphQLMaxDepth = -1
@@ -810,6 +833,15 @@ func TestDatabaseConfig_SchemaEntries(t *testing.T) {
 	})
 }
 
+func validServerConfig() ServerConfig {
+	return ServerConfig{
+		Port:                 8080,
+		GraphQLMaxBodyBytes:  4194304,
+		GraphQLMaxQueryBytes: 262144,
+		GraphQLMaxSelections: 5000,
+	}
+}
+
 func TestConfigValidate_DatabaseResolution(t *testing.T) {
 	t.Run("dsn with matching database passes", func(t *testing.T) {
 		cfg := &Config{
@@ -822,7 +854,7 @@ func TestConfigValidate_DatabaseResolution(t *testing.T) {
 					MaxIdle: 1,
 				},
 			},
-			Server: ServerConfig{Port: 8080},
+			Server: validServerConfig(),
 			Observability: ObservabilityConfig{
 				Logging: LoggingConfig{Level: "info", Format: "json"},
 				OTLP:    OTLPConfig{Protocol: "grpc", Compression: "gzip"},
@@ -848,7 +880,7 @@ func TestConfigValidate_DatabaseResolution(t *testing.T) {
 					MaxIdle: 1,
 				},
 			},
-			Server: ServerConfig{Port: 8080},
+			Server: validServerConfig(),
 			Observability: ObservabilityConfig{
 				Logging: LoggingConfig{Level: "info", Format: "json"},
 				OTLP:    OTLPConfig{Protocol: "grpc", Compression: "gzip"},
@@ -871,7 +903,7 @@ func TestConfigValidate_DatabaseResolution(t *testing.T) {
 					MaxIdle: 1,
 				},
 			},
-			Server: ServerConfig{Port: 8080},
+			Server: validServerConfig(),
 			Observability: ObservabilityConfig{
 				Logging: LoggingConfig{Level: "info", Format: "json"},
 				OTLP:    OTLPConfig{Protocol: "grpc", Compression: "gzip"},
@@ -900,9 +932,7 @@ func TestConfigValidate_NamingTypeOverrides(t *testing.T) {
 					MaxIdle: 5,
 				},
 			},
-			Server: ServerConfig{
-				Port: 8080,
-			},
+			Server: validServerConfig(),
 			Observability: ObservabilityConfig{
 				Logging: LoggingConfig{
 					Level:  "info",
@@ -1015,7 +1045,7 @@ func TestConfigValidate_MyCnfResolution(t *testing.T) {
 
 	validBase := func() *Config {
 		return &Config{
-			Server: ServerConfig{Port: 8080},
+			Server: validServerConfig(),
 			Observability: ObservabilityConfig{
 				Logging: LoggingConfig{Level: "info", Format: "json"},
 				OTLP:    OTLPConfig{Protocol: "grpc", Compression: "gzip"},
@@ -1101,4 +1131,34 @@ password=pass
 		assert.True(t, result.HasErrors())
 		assert.Contains(t, result.Error(), "database.mycnf_file does not provide a database name")
 	})
+}
+
+// The defaults in the code, the defaults file and the example are the same, and 0 is kept.
+func TestOperationLimitDefaults(t *testing.T) {
+	want := gqlcost.DefaultLimits()
+	limits := func(v *viper.Viper) gqlcost.Limits {
+		var cfg Config
+		require.NoError(t, v.UnmarshalExact(&cfg, viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
+			mapstructure.StringToTimeDurationHookFunc(), stringToStringSliceHookFunc(",")))))
+		return gqlcost.Limits{MaxDepth: cfg.Server.GraphQLMaxDepth, MaxRows: cfg.Server.GraphQLMaxRows, MaxComplexity: cfg.Server.GraphQLMaxComplexity}
+	}
+	v := viper.New()
+	setDefaults(v)
+	assert.Equal(t, want, limits(v))
+
+	for _, name := range []string{"graphql_max_depth", "graphql_max_rows", "graphql_max_complexity"} {
+		t.Setenv("TIGQL_SERVER_"+strings.ToUpper(name), "0")
+	}
+	v.SetEnvPrefix("TIGQL")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+	assert.Equal(t, gqlcost.Limits{}, limits(v))
+
+	for _, file := range []string{"config/defaults.yaml", "tidb-graphql.yaml.example"} {
+		v := viper.New()
+		v.SetConfigFile("../../" + file)
+		v.SetConfigType("yaml")
+		require.NoError(t, v.ReadInConfig())
+		assert.Equal(t, want, limits(v), file)
+	}
 }

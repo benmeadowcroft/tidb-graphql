@@ -6,7 +6,6 @@ Middleware is where we enforce cross-cutting behavior that should be consistent 
 
 - **OIDC/JWKS auth**: validate JWTs for `/graphql` and admin endpoints.
 - **DB role activation**: map a JWT claim to `SET ROLE` on the database.
-- **GraphQL request analysis**: parse request payload once and share operation metadata via context.
 - **Rate limiting**: guardrail against overload or accidental abuse.
 - **CORS**: explicit, opt-in browser access.
 - **Logging**: consistent request logging with context.
@@ -15,7 +14,28 @@ Middleware is where we enforce cross-cutting behavior that should be consistent 
 
 For `/graphql`, the middleware stack is ordered as:
 
-`logging -> OIDC auth -> DB role -> request analysis -> mutation tx -> metrics -> tracing -> batching -> graphql handler`
+`logging -> OIDC auth -> DB role -> graphql handler`
+
+## Inside the GraphQL handler
+
+The handler reads and runs each request once, in a fixed order. A step that fails ends the request, so nothing later runs.
+
+1. Choose the schema snapshot for the role. The whole request uses it, even if the schema refreshes meanwhile.
+2. Check the method, then decode the request, up to the body size limit.
+3. Check the length and nesting of the query text.
+4. Parse the query, count its selections and check the length of its aliases.
+5. Pick the operation to run and check its `@asOf`.
+6. Validate the query against the schema.
+7. Work out how much the operation could return, and check it against the limits.
+8. For a mutation, check that it was sent by a `POST` in the right format, then start a transaction.
+9. Check the values of the variables, then run the operation, batching related rows.
+10. Finish the transaction and the response.
+
+A browser that asks for a page gets one after step 1. The URL is still read and the text of its query checked, but the query is only filled in, not run.
+
+The step that fails decides the HTTP status. Only a request that gets as far as running its operation has the status 200 and `data`. The exception is a cancelled request, which can have both without anyone knowing how much of it ran. One function writes every response, so the two always agree. See [HTTP endpoints](../reference/endpoints.md#responses).
+
+Tracing covers steps 2 to 10, so it includes refused requests, but not pages or requests with no schema to use. The GraphQL metrics are the same, but count only `POST` requests. These steps are in one handler and not separate middleware so that the query that was checked is always the one that runs.
 
 ## Design choices
 

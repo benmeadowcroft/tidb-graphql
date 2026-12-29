@@ -44,9 +44,12 @@ server:
   tls_mode: auto
   tls_auto_cert_dir: /tmp/tidb-graphql-tls
   port: 8080
+  graphql_max_body_bytes: 4194304
+  graphql_max_query_bytes: 262144
+  graphql_max_selections: 5000
   graphql_max_depth: 5
-  graphql_max_complexity: 0
-  graphql_max_rows: 0
+  graphql_max_complexity: 250000
+  graphql_max_rows: 100000
   graphql_default_limit: 100
   search:
     vector_require_index: true

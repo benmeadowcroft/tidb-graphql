@@ -42,8 +42,7 @@ func (r *Resolver) withSnapshotContext(p graphql.ResolveParams) (graphql.Resolve
 		return p, nil
 	}
 
-	field := firstFieldAST(p.Info.FieldASTs)
-	spec, err := asof.ResolveFieldDirective(field, p.Info.VariableValues, snapshotValidationTime(ctx))
+	spec, err := agreedAsOf(p.Info, snapshotValidationTime(ctx))
 	if err != nil {
 		return p, err
 	}
@@ -53,6 +52,36 @@ func (r *Resolver) withSnapshotContext(p graphql.ResolveParams) (graphql.Resolve
 
 	p.Context = dbexec.WithSnapshotRead(ctx, dbexec.SnapshotRead{Time: spec.Time})
 	return p, nil
+}
+
+// agreedAsOf returns the time that every copy of a field reads at, or nil for the current data. One result can't come
+// from two times, so it is an error if the copies differ.
+func agreedAsOf(info graphql.ResolveInfo, now time.Time) (*asof.Spec, error) {
+	var agreed *asof.Spec
+	for i, field := range info.FieldASTs {
+		spec, err := asof.ResolveFieldDirective(field, info.VariableValues, now)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			agreed = spec
+			continue
+		}
+		if (spec == nil) != (agreed == nil) || (spec != nil && !spec.Time.Equal(agreed.Time)) {
+			return nil, fmt.Errorf("%q is selected more than once with different @asOf times; use an alias for each time", info.FieldName)
+		}
+	}
+	return agreed, nil
+}
+
+// resolveNamespace returns the object that the fields of a namespace are read from. It carries the namespace's @asOf
+// time to them, as rows do to their relationships.
+func (r *Resolver) resolveNamespace(p graphql.ResolveParams) (any, error) {
+	p, err := r.withSnapshotContext(p)
+	if err != nil {
+		return nil, err
+	}
+	return annotateRowWithSnapshot(p.Context, map[string]any{}), nil
 }
 
 func snapshotReadFromSource(source any) (dbexec.SnapshotRead, bool) {

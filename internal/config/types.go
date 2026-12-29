@@ -194,6 +194,9 @@ type AdminConfig struct {
 // ServerConfig holds HTTP server parameters.
 type ServerConfig struct {
 	Port                     int           `mapstructure:"port"`
+	GraphQLMaxBodyBytes      int64         `mapstructure:"graphql_max_body_bytes"`
+	GraphQLMaxQueryBytes     int           `mapstructure:"graphql_max_query_bytes"`
+	GraphQLMaxSelections     int           `mapstructure:"graphql_max_selections"`
 	GraphQLMaxDepth          int           `mapstructure:"graphql_max_depth"`
 	GraphQLMaxComplexity     int           `mapstructure:"graphql_max_complexity"`
 	GraphQLMaxRows           int           `mapstructure:"graphql_max_rows"`

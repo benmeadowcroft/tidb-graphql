@@ -35,7 +35,7 @@ func TestTryBatchManyToManyConnection_Chunking(t *testing.T) {
 	}
 
 	schema := &introspection.Schema{Tables: []introspection.Table{users, tags}}
-	r := NewResolver(executor, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)
@@ -115,7 +115,7 @@ func TestTryBatchEdgeListConnection_Chunking(t *testing.T) {
 	}
 
 	schema := &introspection.Schema{Tables: []introspection.Table{users, junction}}
-	r := NewResolver(executor, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)

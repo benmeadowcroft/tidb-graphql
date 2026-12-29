@@ -68,7 +68,7 @@ func TestConnectionResolver(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	field := &ast.Field{
 		Name: &ast.Name{Value: "users"},
@@ -128,7 +128,7 @@ func TestConnectionResolver_Empty(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	field := &ast.Field{
 		Name: &ast.Name{Value: "users"},
@@ -182,7 +182,7 @@ func TestConnectionResolver_BackwardLastWithoutBefore(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	field := &ast.Field{
 		Name: &ast.Name{Value: "users"},
@@ -245,7 +245,7 @@ func TestConnectionResolver_BackwardBeforeSetsHasNextLightweight(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	field := &ast.Field{
 		Name: &ast.Name{Value: "users"},
@@ -309,7 +309,7 @@ func TestPKResolver(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	field := &ast.Field{Name: &ast.Name{Value: "user"}}
 	pkCols := introspection.PrimaryKeyColumns(users)
@@ -350,7 +350,7 @@ func TestNodeIDField(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	resolverFn := r.makeNodeIDResolver(table, pkCols)
@@ -378,7 +378,7 @@ func TestNodeResolver(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	nodeID := nodeid.Encode(introspection.GraphQLTypeName(users), int64(1))
 	query, err := planner.PlanTableByPK(users, users.Columns, &users.Columns[0], int64(1))
@@ -418,7 +418,7 @@ func TestPKValuesFromDecodedNodeID(t *testing.T) {
 		},
 	}
 	renamePrimaryKeyID(&users)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	pkCols := introspection.PrimaryKeyColumns(users)
 
 	t.Run("success", func(t *testing.T) {
@@ -506,7 +506,7 @@ func TestRelationshipConnectionFields_Wiring(t *testing.T) {
 	}
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts, tags, userTags}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	userType := r.buildGraphQLType(users)
 	fields := userType.Fields()
@@ -574,7 +574,7 @@ func TestConnectionAggregateSchemaWiring(t *testing.T) {
 	}
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -639,7 +639,7 @@ func TestConnectionOrderByPolicyArgWiring(t *testing.T) {
 	renamePrimaryKeyID(&posts)
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -683,7 +683,7 @@ func TestRootCollectionFieldNotGeneratedWithoutPrimaryKey(t *testing.T) {
 	}
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{logs}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -720,7 +720,7 @@ func TestRelationshipCollectionFieldNotGeneratedWithoutRelatedPrimaryKey(t *test
 
 	renamePrimaryKeyID(&users)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	userType := r.buildGraphQLType(users)
 	fields := userType.Fields()
@@ -811,7 +811,7 @@ func TestSchemaDescriptionsFromComments(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	assert.Equal(t, "Registered users of the store.", objType.Description())
@@ -867,7 +867,7 @@ func TestWhereInputIncludesRelationshipFiltersSingleHop(t *testing.T) {
 	}
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	usersWhere := r.whereInput(users)
 	require.NotNil(t, usersWhere)
@@ -913,7 +913,7 @@ func TestDeletePayloadIncludesID(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	payload := r.deletePayloadType(table, pkCols)
@@ -937,7 +937,7 @@ func TestMutationEnumRoundTrip_Create(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	inputArg := map[string]interface{}{"status": "ready"}
 	insertable := columnNameSet(r.mutationInsertableColumns(table))
@@ -1006,7 +1006,7 @@ func TestCreateResolver_UniqueViolation_ConflictError(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	inputArg := map[string]interface{}{"username": "alice"}
 	insertable := columnNameSet(r.mutationInsertableColumns(table))
@@ -1057,7 +1057,7 @@ func TestCreateResolver_InvalidInput_ValidationError(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	mock.ExpectBegin()
 	mock.ExpectRollback()
@@ -1149,7 +1149,7 @@ func TestNestedCreateInputType_IsolatedPerParentRelation(t *testing.T) {
 	}
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts, comments}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	userNested := r.nestedCreateInputForRel(users, users.Relationships[0])
 	postNested := r.nestedCreateInputForRel(posts, posts.Relationships[0])
@@ -1206,7 +1206,7 @@ func TestCreateResolver_ConnectMultipleStrategies_ValidationError(t *testing.T) 
 	renamePrimaryKeyID(&posts)
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{posts, categories}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	mock.ExpectBegin()
 	mock.ExpectRollback()
@@ -1272,7 +1272,7 @@ func TestCreateResolver_ConnectIDCoercesNonString_ValidationError(t *testing.T) 
 	renamePrimaryKeyID(&posts)
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{posts, categories}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	mock.ExpectBegin()
 	mock.ExpectRollback()
@@ -1342,7 +1342,7 @@ func TestCreateMutation_FilteredFKConnectDoesNotExposeCreate(t *testing.T) {
 			"posts": {"category_id"},
 		},
 	}
-	r := NewResolver(nil, dbSchema, nil, 0, filters, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, filters, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -1401,7 +1401,7 @@ func TestCreateResolver_NestedUsesReferencedNonPKColumnValue(t *testing.T) {
 	renamePrimaryKeyID(&sessions)
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{accounts, sessions}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	insertable := columnNameSet(r.mutationInsertableColumns(accounts))
 
 	parentInput := map[string]interface{}{
@@ -1534,7 +1534,7 @@ func TestCreateResolver_PureM2MConnect_InsertsJunctionRows(t *testing.T) {
 	renamePrimaryKeyID(&groups)
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, groups, userGroups}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	insertable := columnNameSet(r.mutationInsertableColumns(users))
 
 	parentInput := map[string]interface{}{"username": "alice"}
@@ -1621,7 +1621,7 @@ func TestUpdateResolver_NotFound_SuccessWithNullEntity(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	updatable := columnNameSet(r.mutationUpdatableColumns(table))
 	pkCols := introspection.PrimaryKeyColumns(table)
@@ -1675,7 +1675,7 @@ func TestDeleteResolver_SuccessShape(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(7)}
@@ -1722,7 +1722,7 @@ func TestDeleteResolver_NotFound_NotFoundError(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(42)}
@@ -1768,7 +1768,7 @@ func TestDeleteResolver_BadNodeID_ValidationError(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	mock.ExpectBegin()
 	mock.ExpectRollback()
@@ -1805,7 +1805,7 @@ func TestDeleteResolver_FKRestrict_ConstraintError(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(12)}
@@ -1851,7 +1851,7 @@ func TestDeleteResolver_PermissionDenied_PermissionError(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(22)}
@@ -1894,7 +1894,7 @@ func TestDeleteSuccessTypeIncludesID(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	payload := r.deleteSuccessType(table, pkCols)
@@ -1906,7 +1906,7 @@ func TestDeleteSuccessTypeIncludesID(t *testing.T) {
 }
 
 func TestMutationErrorInterface_AllTypesImplementIt(t *testing.T) {
-	r := NewResolver(nil, &introspection.Schema{}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	mutationErrorInterface := r.sharedMutationErrorInterface()
 	types := []*graphql.Object{
 		r.sharedValidationErrorType(),
@@ -1924,7 +1924,7 @@ func TestMutationErrorInterface_AllTypesImplementIt(t *testing.T) {
 }
 
 func TestErrorTypesSingleton(t *testing.T) {
-	r := NewResolver(nil, &introspection.Schema{}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	assert.Same(t, r.sharedValidationErrorType(), r.sharedValidationErrorType())
 	assert.Same(t, r.sharedConflictErrorType(), r.sharedConflictErrorType())
 	assert.Same(t, r.sharedConstraintErrorType(), r.sharedConstraintErrorType())
@@ -1942,7 +1942,7 @@ func TestCreateResultUnion_TypeNameAndMembers(t *testing.T) {
 		},
 	}
 	renamePrimaryKeyID(&table)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	success := r.createSuccessType(table, r.buildGraphQLType(table))
 	union := r.createResultUnion(table, success)
 
@@ -1969,7 +1969,7 @@ func TestDeleteResultUnion_Members(t *testing.T) {
 		},
 	}
 	renamePrimaryKeyID(&table)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	success := r.deleteSuccessType(table, introspection.PrimaryKeyColumns(table))
 	union := r.deleteResultUnion(table, success)
 
@@ -1995,7 +1995,7 @@ func TestResolveType_AllErrorTypesRoute(t *testing.T) {
 		},
 	}
 	renamePrimaryKeyID(&table)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	success := r.createSuccessType(table, r.buildGraphQLType(table))
 	union := r.createResultUnion(table, success)
 
@@ -2025,7 +2025,7 @@ func TestBuildGraphQLSchema_MutationFieldTypes(t *testing.T) {
 		},
 	}
 	renamePrimaryKeyID(&table)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{table}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -2079,7 +2079,7 @@ func TestBuildGraphQLSchema_ReservedTypeName_Fails(t *testing.T) {
 			},
 		},
 	}
-	r := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 	_, err := r.BuildGraphQLSchema()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ConstraintError")
@@ -2100,7 +2100,7 @@ func TestBuildGraphQLSchema_TypeOverrideCanMatchSingleType(t *testing.T) {
 	}
 	cfg := naming.DefaultConfig()
 	cfg.TypeOverrides["users"] = "User"
-	r := NewResolver(nil, schema, nil, 0, schemafilter.Config{}, cfg)
+	r := NewResolver(nil, schema, 0, schemafilter.Config{}, cfg)
 
 	_, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -2115,7 +2115,7 @@ func TestDateTimeFieldType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2136,7 +2136,7 @@ func TestDateFieldType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2157,7 +2157,7 @@ func TestSetFieldType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2183,7 +2183,7 @@ func TestTimeFieldType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2204,7 +2204,7 @@ func TestYearFieldType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2224,7 +2224,7 @@ func TestDateTimeFilterType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	filterType := r.getFilterInputType(table, table.Columns[0])
 	require.NotNil(t, filterType)
@@ -2250,7 +2250,7 @@ func TestDateFilterType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	filterType := r.getFilterInputType(table, table.Columns[0])
 	require.NotNil(t, filterType)
@@ -2276,7 +2276,7 @@ func TestTimeFilterType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	filterType := r.getFilterInputType(table, table.Columns[0])
 	require.NotNil(t, filterType)
@@ -2302,7 +2302,7 @@ func TestYearFilterType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	filterType := r.getFilterInputType(table, table.Columns[0])
 	require.NotNil(t, filterType)
@@ -2329,7 +2329,7 @@ func TestBytesFieldType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2349,7 +2349,7 @@ func TestBytesFilterType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	filterType := r.getFilterInputType(table, table.Columns[0])
 	require.NotNil(t, filterType)
@@ -2372,7 +2372,7 @@ func TestUUIDFieldAndFilterType(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	objType := r.buildGraphQLType(table)
 	fields := objType.Fields()
@@ -2402,7 +2402,7 @@ func TestSetFilterType(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	filterType := r.getFilterInputType(table, table.Columns[0])
 	require.NotNil(t, filterType)
@@ -2440,7 +2440,7 @@ func TestSetFilterAppearsInWhere(t *testing.T) {
 		},
 	}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	whereType := r.whereInput(table)
 	require.NotNil(t, whereType)
@@ -2507,7 +2507,7 @@ func TestUUIDColumnResolver_NormalizesBinaryValue(t *testing.T) {
 		HasOverrideType:  true,
 		OverrideType:     sqltype.TypeUUID,
 	}
-	r := NewResolver(nil, &introspection.Schema{}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	resolve := r.uuidColumnResolver(col)
 
 	resolved, err := resolve(graphql.ResolveParams{
@@ -2528,7 +2528,7 @@ func TestUUIDColumnResolver_NormalizesStringValue(t *testing.T) {
 		HasOverrideType:  true,
 		OverrideType:     sqltype.TypeUUID,
 	}
-	r := NewResolver(nil, &introspection.Schema{}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	resolve := r.uuidColumnResolver(col)
 
 	resolved, err := resolve(graphql.ResolveParams{
@@ -2549,7 +2549,7 @@ func TestUUIDColumnResolver_NormalizesByteStringValue(t *testing.T) {
 		HasOverrideType:  true,
 		OverrideType:     sqltype.TypeUUID,
 	}
-	r := NewResolver(nil, &introspection.Schema{}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	resolve := r.uuidColumnResolver(col)
 
 	resolved, err := resolve(graphql.ResolveParams{
@@ -2645,7 +2645,7 @@ func TestManyToOneResolver(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	rel := introspection.Relationship{
 		IsManyToOne:      true,
@@ -2741,7 +2741,7 @@ func TestCollectionFieldTypesAreNonNullConnections(t *testing.T) {
 	}
 
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts, roles, userRoles}}
-	r := NewResolver(nil, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	require.NoError(t, err)
@@ -2803,7 +2803,7 @@ func TestManyToOneResolverBatch(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 
@@ -2892,7 +2892,7 @@ func TestManyToOneResolverBatch(t *testing.T) {
 }
 
 func TestWhereInput_SkipsViews(t *testing.T) {
-	r := NewResolver(nil, &introspection.Schema{}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	input := r.whereInput(introspection.Table{Name: "active_users", IsView: true})
 	assert.Nil(t, input)
 }
@@ -2900,7 +2900,7 @@ func TestWhereInput_SkipsViews(t *testing.T) {
 func TestTryBatchOneToManyConnection_NoBatchState(t *testing.T) {
 	users := introspection.Table{Name: "users"}
 	posts := introspection.Table{Name: "posts"}
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users, posts}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users, posts}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	rel := introspection.Relationship{
 		IsOneToMany:      true,
@@ -2949,7 +2949,7 @@ func TestTryBatchOneToManyConnection_InvalidMapping(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users, posts}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users, posts}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)
@@ -3014,7 +3014,7 @@ func TestTryBatchOneToManyConnection_CachesResults(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)
@@ -3121,7 +3121,7 @@ func TestTryBatchOneToManyConnection_FirstZero(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)
@@ -3212,7 +3212,7 @@ func TestOneToManyConnectionResolver_WithAfterSkipsBatching(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)
@@ -3293,7 +3293,7 @@ func TestOneToManyConnectionResolver_WithLastSkipsBatching(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)
@@ -3356,7 +3356,7 @@ func TestOneToManyConnectionResolver_InvalidMapping(t *testing.T) {
 		},
 	}
 	renamePrimaryKeyID(&users)
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	rel := introspection.Relationship{
 		IsOneToMany:      true,
@@ -3400,7 +3400,7 @@ func TestOneToManyConnectionResolver_UsesMutationTx(t *testing.T) {
 			{{int64(101)}},
 		},
 	}
-	r := NewResolver(exec, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(exec, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	tx, err := exec.BeginTx(context.Background())
 	require.NoError(t, err)
@@ -3448,7 +3448,7 @@ func TestOneToManyConnectionResolver_UsesMutationTx(t *testing.T) {
 
 func TestTryBatchManyToOne_NoBatchState(t *testing.T) {
 	users := introspection.Table{Name: "users"}
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	rel := introspection.Relationship{
 		IsManyToOne:      true,
@@ -3494,7 +3494,7 @@ func TestTryBatchManyToOne_CachesResults(t *testing.T) {
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{users, posts}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	// Seed parent rows into the batch state via the root connection resolver.
 	ctx := NewBatchingContext(context.Background())

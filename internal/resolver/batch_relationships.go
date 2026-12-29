@@ -1,9 +1,7 @@
 package resolver
 
 import (
-	"errors"
 	"fmt"
-	"strings"
 
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/planner"
@@ -61,7 +59,7 @@ func (r *Resolver) tryBatchOneToManyConnection(p graphql.ResolveParams, table in
 		return nil, false, nil
 	}
 
-	field := firstFieldAST(p.Info.FieldASTs)
+	field := mergeFieldASTs(p.Info.FieldASTs)
 	if field == nil {
 		return nil, true, fmt.Errorf("missing field AST")
 	}
@@ -111,106 +109,67 @@ func (r *Resolver) tryBatchOneToManyConnection(p graphql.ResolveParams, table in
 	orderByKey := planner.OrderByKey(relatedTable, orderBy.Columns)
 	cursorCols := planner.CursorColumns(relatedTable, orderBy)
 
-	relKey := fmt.Sprintf(
-		"%s|%s|%s|%s|%s|%s|%s",
-		table.Name,
-		rel.RemoteTable,
-		remoteColumn,
-		orderByKey,
-		columnsKey(selection),
-		stableArgsKey(p.Args),
-		snapshotKeyPart(p.Context),
-	)
+	key := batchKey(p, parentKey, selection)
+	return r.connectionFromBatch(p, state, key, relationOneToMany, fmt.Sprint(pkValue), func() (map[string]map[string]interface{}, error) {
+		parentField := graphQLFieldNameForColumn(table, localColumn)
+		parentValues := uniqueParentValues(parentRows, parentField)
+		if len(parentValues) == 0 {
+			return nil, nil
+		}
+		// Keep original typed parent values so count queries can bind FK args correctly.
+		parentValueByKey := make(map[string]interface{}, len(parentValues))
+		for _, value := range parentValues {
+			parentValueByKey[fmt.Sprint(value)] = value
+		}
 
-	if cached := state.getConnectionRows(relKey); cached != nil {
-		state.IncrementCacheHit()
+		chunks := chunkValues(parentValues, batchMaxInClause)
 		if metrics != nil {
-			metrics.RecordBatchCacheHit(p.Context, relationOneToMany)
+			metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentValues), len(chunks)), relationOneToMany)
 		}
-		if result, ok := cached[fmt.Sprint(pkValue)]; ok {
-			if nodes, ok := result["nodes"].([]map[string]interface{}); ok {
-				seedBatchRows(p, nodes)
+
+		bp := batchConnectionPlan{
+			table:         relatedTable,
+			selection:     selection,
+			orderBy:       orderBy,
+			orderByKey:    orderByKey,
+			cursorCols:    cursorCols,
+			first:         first,
+			parentAliases: []string{planner.BatchParentAlias},
+			relation:      relationOneToMany,
+		}
+		groupedConnections := make(map[string]map[string]interface{})
+		for _, chunk := range chunks {
+			partial, err := runBatchConnectionChunks(
+				p.Context, r, bp, len(chunk), metrics,
+				func() (planner.SQLQuery, error) {
+					return planner.PlanOneToManyConnectionBatch(relatedTable, remoteColumn, selection, chunk, first, orderBy, whereClause)
+				},
+				func(results []map[string]interface{}) map[string][]map[string]interface{} {
+					return groupByAlias(results, planner.BatchParentAlias)
+				},
+				func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
+					parentValue := parentValueByKey[parentID]
+					count, err := planner.BuildOneToManyCountSQL(relatedTable, remoteColumn, parentValue, whereClause)
+					if err != nil {
+						return planner.SQLQuery{}, planner.SQLQuery{}, err
+					}
+					agg, err := planner.BuildOneToManyAggregateBaseSQL(relatedTable, remoteColumn, parentValue, whereClause)
+					return count, agg, err
+				},
+			)
+			if err != nil {
+				return nil, err
 			}
-			return result, true, nil
-		}
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	state.IncrementCacheMiss()
-	if metrics != nil {
-		metrics.RecordBatchCacheMiss(p.Context, relationOneToMany)
-	}
-
-	parentField := graphQLFieldNameForColumn(table, localColumn)
-	parentValues := uniqueParentValues(parentRows, parentField)
-	if len(parentValues) == 0 {
-		state.setConnectionRows(relKey, map[string]map[string]interface{}{})
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	// Keep original typed parent values so count queries can bind FK args correctly.
-	parentValueByKey := make(map[string]interface{}, len(parentValues))
-	for _, value := range parentValues {
-		parentValueByKey[fmt.Sprint(value)] = value
-	}
-
-	chunks := chunkValues(parentValues, batchMaxInClause)
-	if metrics != nil {
-		metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentValues), len(chunks)), relationOneToMany)
-	}
-
-	bp := batchConnectionPlan{
-		table:         relatedTable,
-		selection:     selection,
-		orderBy:       orderBy,
-		orderByKey:    orderByKey,
-		cursorCols:    cursorCols,
-		first:         first,
-		parentAliases: []string{planner.BatchParentAlias},
-		relation:      relationOneToMany,
-	}
-	groupedConnections := make(map[string]map[string]interface{})
-	for _, chunk := range chunks {
-		partial, err := runBatchConnectionChunks(
-			p.Context, r, bp, len(chunk), metrics,
-			func() (planner.SQLQuery, error) {
-				return planner.PlanOneToManyConnectionBatch(relatedTable, remoteColumn, selection, chunk, first, orderBy, whereClause)
-			},
-			func(results []map[string]interface{}) map[string][]map[string]interface{} {
-				return groupByAlias(results, planner.BatchParentAlias)
-			},
-			func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
-				parentValue := parentValueByKey[parentID]
-				count, err := planner.BuildOneToManyCountSQL(relatedTable, remoteColumn, parentValue, whereClause)
-				if err != nil {
-					return planner.SQLQuery{}, planner.SQLQuery{}, err
+			for k, v := range partial {
+				// The database can match keys that differ as text, such as when it ignores case. No parent can read
+				// such a group, so leave it out rather than fetch the next level for it.
+				if _, requested := parentValueByKey[k]; requested {
+					groupedConnections[k] = v
 				}
-				agg, err := planner.BuildOneToManyAggregateBaseSQL(relatedTable, remoteColumn, parentValue, whereClause)
-				return count, agg, err
-			},
-		)
-		if errors.Is(err, errBatchSkip) {
-			return nil, false, nil
+			}
 		}
-		if err != nil {
-			return nil, true, err
-		}
-		for k, v := range partial {
-			groupedConnections[k] = v
-		}
-	}
-
-	if len(groupedConnections) == 0 {
-		state.setConnectionRows(relKey, map[string]map[string]interface{}{})
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	state.setConnectionRows(relKey, groupedConnections)
-
-	if result, ok := groupedConnections[fmt.Sprint(pkValue)]; ok {
-		if nodes, ok := result["nodes"].([]map[string]interface{}); ok {
-			seedBatchRows(p, nodes)
-		}
-		return result, true, nil
-	}
-	return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
+		return groupedConnections, nil
+	})
 }
 
 func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table introspection.Table, rel introspection.Relationship, pkValues []interface{}) (map[string]interface{}, bool, error) {
@@ -263,7 +222,7 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 		return nil, false, nil
 	}
 
-	field := firstFieldAST(p.Info.FieldASTs)
+	field := mergeFieldASTs(p.Info.FieldASTs)
 	if field == nil {
 		return nil, true, fmt.Errorf("missing field AST")
 	}
@@ -321,112 +280,67 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 	if len(junctionRemoteColumns) != len(remoteColumns) {
 		return nil, true, fmt.Errorf("invalid many-to-many junction remote key mapping")
 	}
-	currentParentTupleKey := tupleKeyFromValues(pkValues)
 
-	relKey := fmt.Sprintf(
-		"%s|%s|%s|%s|%s|%s|%s|%s",
-		table.Name,
-		rel.RemoteTable,
-		rel.JunctionTable,
-		strings.Join(remoteColumns, ","),
-		orderByKey,
-		columnsKey(selection),
-		stableArgsKey(p.Args),
-		snapshotKeyPart(p.Context),
-	)
+	key := batchKey(p, parentKey, selection)
+	return r.connectionFromBatch(p, state, key, relationManyToMany, tupleKeyFromValues(pkValues), func() (map[string]map[string]interface{}, error) {
+		parentFields := make([]string, len(localColumns))
+		for i, colName := range localColumns {
+			parentFields[i] = graphQLFieldNameForColumn(table, colName)
+		}
+		parentTuples := uniqueParentTuples(parentRows, parentFields)
+		if len(parentTuples) == 0 {
+			return nil, nil
+		}
+		parentValueByKey := make(map[string]planner.ParentTuple, len(parentTuples))
+		for _, tuple := range parentTuples {
+			parentValueByKey[tupleKeyFromValues(tuple.Values)] = tuple
+		}
 
-	if cached := state.getConnectionRows(relKey); cached != nil {
-		state.IncrementCacheHit()
+		chunks := chunkParentTuples(parentTuples, batchMaxInClause)
 		if metrics != nil {
-			metrics.RecordBatchCacheHit(p.Context, relationManyToMany)
+			metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationManyToMany)
 		}
-		if result, ok := cached[currentParentTupleKey]; ok {
-			if nodes, ok := result["nodes"].([]map[string]interface{}); ok {
-				seedBatchRows(p, nodes)
+
+		parentAliases := planner.BatchParentAliases(len(junctionLocalColumns))
+		bp := batchConnectionPlan{
+			table:         relatedTable,
+			selection:     selection,
+			orderBy:       orderBy,
+			orderByKey:    orderByKey,
+			cursorCols:    cursorCols,
+			first:         first,
+			parentAliases: parentAliases,
+			relation:      relationManyToMany,
+		}
+		groupedConnections := make(map[string]map[string]interface{})
+		for _, chunk := range chunks {
+			partial, err := runBatchConnectionChunks(
+				p.Context, r, bp, len(chunk), metrics,
+				func() (planner.SQLQuery, error) {
+					return planner.PlanManyToManyConnectionBatch(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, selection, chunk, first, orderBy, whereClause)
+				},
+				func(results []map[string]interface{}) map[string][]map[string]interface{} {
+					return groupByAliases(results, parentAliases)
+				},
+				func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
+					tuple := parentValueByKey[parentID]
+					count, err := planner.BuildManyToManyCountSQL(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, tuple.Values, whereClause)
+					if err != nil {
+						return planner.SQLQuery{}, planner.SQLQuery{}, err
+					}
+					agg, err := planner.BuildManyToManyAggregateBaseSQL(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, tuple.Values, whereClause)
+					return count, agg, err
+				},
+			)
+			if err != nil {
+				return nil, err
 			}
-			return result, true, nil
+			for k, v := range partial {
+				groupedConnections[k] = v
+			}
 		}
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	state.IncrementCacheMiss()
-	if metrics != nil {
-		metrics.RecordBatchCacheMiss(p.Context, relationManyToMany)
-	}
-
-	parentFields := make([]string, len(localColumns))
-	for i, colName := range localColumns {
-		parentFields[i] = graphQLFieldNameForColumn(table, colName)
-	}
-	parentTuples := uniqueParentTuples(parentRows, parentFields)
-	if len(parentTuples) == 0 {
-		state.setConnectionRows(relKey, map[string]map[string]interface{}{})
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	parentValueByKey := make(map[string]planner.ParentTuple, len(parentTuples))
-	for _, tuple := range parentTuples {
-		parentValueByKey[tupleKeyFromValues(tuple.Values)] = tuple
-	}
-
-	chunks := chunkParentTuples(parentTuples, batchMaxInClause)
-	if metrics != nil {
-		metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationManyToMany)
-	}
-
-	parentAliases := planner.BatchParentAliases(len(junctionLocalColumns))
-	bp := batchConnectionPlan{
-		table:         relatedTable,
-		selection:     selection,
-		orderBy:       orderBy,
-		orderByKey:    orderByKey,
-		cursorCols:    cursorCols,
-		first:         first,
-		parentAliases: parentAliases,
-		relation:      relationManyToMany,
-	}
-	groupedConnections := make(map[string]map[string]interface{})
-	for _, chunk := range chunks {
-		partial, err := runBatchConnectionChunks(
-			p.Context, r, bp, len(chunk), metrics,
-			func() (planner.SQLQuery, error) {
-				return planner.PlanManyToManyConnectionBatch(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, selection, chunk, first, orderBy, whereClause)
-			},
-			func(results []map[string]interface{}) map[string][]map[string]interface{} {
-				return groupByAliases(results, parentAliases)
-			},
-			func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
-				tuple := parentValueByKey[parentID]
-				count, err := planner.BuildManyToManyCountSQL(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, tuple.Values, whereClause)
-				if err != nil {
-					return planner.SQLQuery{}, planner.SQLQuery{}, err
-				}
-				agg, err := planner.BuildManyToManyAggregateBaseSQL(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, tuple.Values, whereClause)
-				return count, agg, err
-			},
-		)
-		if errors.Is(err, errBatchSkip) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, true, err
-		}
-		for k, v := range partial {
-			groupedConnections[k] = v
-		}
-	}
-
-	if len(groupedConnections) == 0 {
-		state.setConnectionRows(relKey, map[string]map[string]interface{}{})
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	state.setConnectionRows(relKey, groupedConnections)
-
-	if result, ok := groupedConnections[currentParentTupleKey]; ok {
-		if nodes, ok := result["nodes"].([]map[string]interface{}); ok {
-			seedBatchRows(p, nodes)
-		}
-		return result, true, nil
-	}
-	return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
+		return groupedConnections, nil
+	})
 }
 
 func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table introspection.Table, rel introspection.Relationship, pkValues []interface{}) (map[string]interface{}, bool, error) {
@@ -469,7 +383,7 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 		return nil, false, nil
 	}
 
-	field := firstFieldAST(p.Info.FieldASTs)
+	field := mergeFieldASTs(p.Info.FieldASTs)
 	if field == nil {
 		return nil, true, fmt.Errorf("missing field AST")
 	}
@@ -522,111 +436,67 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 	if len(junctionLocalColumns) != len(localColumns) {
 		return nil, true, fmt.Errorf("invalid edge-list junction local key mapping")
 	}
-	currentParentTupleKey := tupleKeyFromValues(pkValues)
 
-	relKey := fmt.Sprintf(
-		"%s|%s|%s|%s|%s|%s|%s",
-		table.Name,
-		rel.JunctionTable,
-		strings.Join(junctionLocalColumns, ","),
-		orderByKey,
-		columnsKey(selection),
-		stableArgsKey(p.Args),
-		snapshotKeyPart(p.Context),
-	)
+	key := batchKey(p, parentKey, selection)
+	return r.connectionFromBatch(p, state, key, relationEdgeList, tupleKeyFromValues(pkValues), func() (map[string]map[string]interface{}, error) {
+		parentFields := make([]string, len(localColumns))
+		for i, colName := range localColumns {
+			parentFields[i] = graphQLFieldNameForColumn(table, colName)
+		}
+		parentTuples := uniqueParentTuples(parentRows, parentFields)
+		if len(parentTuples) == 0 {
+			return nil, nil
+		}
+		parentValueByKey := make(map[string]planner.ParentTuple, len(parentTuples))
+		for _, tuple := range parentTuples {
+			parentValueByKey[tupleKeyFromValues(tuple.Values)] = tuple
+		}
 
-	if cached := state.getConnectionRows(relKey); cached != nil {
-		state.IncrementCacheHit()
+		chunks := chunkParentTuples(parentTuples, batchMaxInClause)
 		if metrics != nil {
-			metrics.RecordBatchCacheHit(p.Context, relationEdgeList)
+			metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationEdgeList)
 		}
-		if result, ok := cached[currentParentTupleKey]; ok {
-			if nodes, ok := result["nodes"].([]map[string]interface{}); ok {
-				seedBatchRows(p, nodes)
+
+		parentAliases := planner.BatchParentAliases(len(junctionLocalColumns))
+		bp := batchConnectionPlan{
+			table:         junctionTable,
+			selection:     selection,
+			orderBy:       orderBy,
+			orderByKey:    orderByKey,
+			cursorCols:    cursorCols,
+			first:         first,
+			parentAliases: parentAliases,
+			relation:      relationEdgeList,
+		}
+		groupedConnections := make(map[string]map[string]interface{})
+		for _, chunk := range chunks {
+			partial, err := runBatchConnectionChunks(
+				p.Context, r, bp, len(chunk), metrics,
+				func() (planner.SQLQuery, error) {
+					return planner.PlanEdgeListConnectionBatch(junctionTable, junctionLocalColumns, selection, chunk, first, orderBy, whereClause)
+				},
+				func(results []map[string]interface{}) map[string][]map[string]interface{} {
+					return groupByAliases(results, parentAliases)
+				},
+				func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
+					tuple := parentValueByKey[parentID]
+					count, err := planner.BuildEdgeListCountSQL(junctionTable, junctionLocalColumns, tuple.Values, whereClause)
+					if err != nil {
+						return planner.SQLQuery{}, planner.SQLQuery{}, err
+					}
+					agg, err := planner.BuildEdgeListAggregateBaseSQL(junctionTable, junctionLocalColumns, tuple.Values, whereClause)
+					return count, agg, err
+				},
+			)
+			if err != nil {
+				return nil, err
 			}
-			return result, true, nil
+			for k, v := range partial {
+				groupedConnections[k] = v
+			}
 		}
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	state.IncrementCacheMiss()
-	if metrics != nil {
-		metrics.RecordBatchCacheMiss(p.Context, relationEdgeList)
-	}
-
-	parentFields := make([]string, len(localColumns))
-	for i, colName := range localColumns {
-		parentFields[i] = graphQLFieldNameForColumn(table, colName)
-	}
-	parentTuples := uniqueParentTuples(parentRows, parentFields)
-	if len(parentTuples) == 0 {
-		state.setConnectionRows(relKey, map[string]map[string]interface{}{})
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	parentValueByKey := make(map[string]planner.ParentTuple, len(parentTuples))
-	for _, tuple := range parentTuples {
-		parentValueByKey[tupleKeyFromValues(tuple.Values)] = tuple
-	}
-
-	chunks := chunkParentTuples(parentTuples, batchMaxInClause)
-	if metrics != nil {
-		metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationEdgeList)
-	}
-
-	parentAliases := planner.BatchParentAliases(len(junctionLocalColumns))
-	bp := batchConnectionPlan{
-		table:         junctionTable,
-		selection:     selection,
-		orderBy:       orderBy,
-		orderByKey:    orderByKey,
-		cursorCols:    cursorCols,
-		first:         first,
-		parentAliases: parentAliases,
-		relation:      relationEdgeList,
-	}
-	groupedConnections := make(map[string]map[string]interface{})
-	for _, chunk := range chunks {
-		partial, err := runBatchConnectionChunks(
-			p.Context, r, bp, len(chunk), metrics,
-			func() (planner.SQLQuery, error) {
-				return planner.PlanEdgeListConnectionBatch(junctionTable, junctionLocalColumns, selection, chunk, first, orderBy, whereClause)
-			},
-			func(results []map[string]interface{}) map[string][]map[string]interface{} {
-				return groupByAliases(results, parentAliases)
-			},
-			func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
-				tuple := parentValueByKey[parentID]
-				count, err := planner.BuildEdgeListCountSQL(junctionTable, junctionLocalColumns, tuple.Values, whereClause)
-				if err != nil {
-					return planner.SQLQuery{}, planner.SQLQuery{}, err
-				}
-				agg, err := planner.BuildEdgeListAggregateBaseSQL(junctionTable, junctionLocalColumns, tuple.Values, whereClause)
-				return count, agg, err
-			},
-		)
-		if errors.Is(err, errBatchSkip) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, true, err
-		}
-		for k, v := range partial {
-			groupedConnections[k] = v
-		}
-	}
-
-	if len(groupedConnections) == 0 {
-		state.setConnectionRows(relKey, map[string]map[string]interface{}{})
-		return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
-	}
-	state.setConnectionRows(relKey, groupedConnections)
-
-	if result, ok := groupedConnections[currentParentTupleKey]; ok {
-		if nodes, ok := result["nodes"].([]map[string]interface{}); ok {
-			seedBatchRows(p, nodes)
-		}
-		return result, true, nil
-	}
-	return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
+		return groupedConnections, nil
+	})
 }
 
 func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspection.Table, rel introspection.Relationship, fkValues []interface{}) (result map[string]interface{}, ok bool, err error) {
@@ -678,7 +548,7 @@ func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspectio
 		return nil, true, fmt.Errorf("failed to find related table %s: %w", rel.RemoteTable, err)
 	}
 
-	field := firstFieldAST(p.Info.FieldASTs)
+	field := mergeFieldASTs(p.Info.FieldASTs)
 	if field == nil {
 		return nil, true, fmt.Errorf("missing field AST")
 	}
@@ -689,8 +559,15 @@ func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspectio
 		return nil, true, fmt.Errorf("invalid many-to-one batch mapping")
 	}
 
-	relKey := fmt.Sprintf("%s|%s|%s|%s|%s", relatedTable.Name, strings.Join(remoteColumns, ","), parentKey, columnsKey(selection), snapshotKeyPart(p.Context))
-	if cached := state.getChildRows(relKey); cached != nil {
+	key := batchKey(p, parentKey, selection)
+	if err := state.getBatchError(key); err != nil {
+		state.IncrementCacheHit()
+		if metrics != nil {
+			metrics.RecordBatchCacheHit(p.Context, relationManyToOne)
+		}
+		return nil, true, err
+	}
+	if cached := state.getChildRows(key); cached != nil {
 		state.IncrementCacheHit()
 		if metrics != nil {
 			metrics.RecordBatchCacheHit(p.Context, relationManyToOne)
@@ -709,7 +586,7 @@ func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspectio
 	parentTuples := uniqueParentTuples(parentRows, parentFields)
 	span.SetAttributes(attribute.Int("graphql.batch.parent_count", len(parentTuples)))
 	if len(parentTuples) == 0 {
-		state.setChildRows(relKey, map[string][]map[string]interface{}{})
+		state.setChildRows(key, map[string][]map[string]interface{}{})
 		span.SetAttributes(attribute.String("graphql.batch.skip_reason", "no_parent_tuples"))
 		outcome = "skipped"
 		return nil, true, nil
@@ -721,9 +598,19 @@ func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspectio
 		metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationManyToOne)
 	}
 
+	// Every parent gets the same result from this batch, so if it fails, keep the error for the others.
+	defer func() {
+		if err != nil {
+			state.setBatchError(key, err)
+		}
+	}()
+
 	grouped := make(map[string][]map[string]interface{})
 	parentAliases := planner.BatchParentAliases(len(remoteColumns))
 	for _, chunk := range chunks {
+		if err := p.Context.Err(); err != nil {
+			return nil, true, err
+		}
 		if metrics != nil {
 			metrics.RecordBatchParentCount(p.Context, int64(len(chunk)), relationManyToOne)
 		}
@@ -751,11 +638,7 @@ func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspectio
 
 		mergeGrouped(grouped, groupByAliases(results, parentAliases))
 	}
-	if len(grouped) == 0 {
-		state.setChildRows(relKey, map[string][]map[string]interface{}{})
-		return nil, true, nil
-	}
-	state.setChildRows(relKey, grouped)
+	state.setChildRows(key, grouped)
 
 	return firstGroupedRecordByTuple(grouped, fkValues), true, nil
 }

@@ -12,14 +12,18 @@ GET /health
 
 Use this for load balancers and orchestration readiness probes.
 
-## 2) Cap query depth
+## 2) Limit what a query can ask for
+
+These are on by default. Lower them to suit your data, or raise them if a query you need is rejected:
 
 ```yaml
 server:
   graphql_max_depth: 5
+  graphql_max_rows: 100000
+  graphql_max_complexity: 250000
 ```
 
-This prevents pathological query shapes from walking your schema too deep.
+They count everything in an operation before any of it runs. See [operation limits](../reference/endpoints.md#operation-limits) for what counts.
 
 ## 3) Rate limit the API
 

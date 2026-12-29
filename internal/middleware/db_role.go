@@ -2,9 +2,10 @@ package middleware
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"tidb-graphql/internal/gqlrequest"
 )
 
 type dbRoleContextKey struct{}
@@ -76,17 +77,5 @@ func DBRoleMiddleware(claimName string, availableRoles []string) func(http.Handl
 }
 
 func writeGraphQLError(w http.ResponseWriter, status int, message string, code string) {
-	payload := map[string]any{
-		"errors": []map[string]any{
-			{
-				"message": message,
-				"extensions": map[string]any{
-					"code": code,
-				},
-			},
-		},
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+	(&gqlrequest.Error{Status: status, Code: code, Message: message}).Write(w)
 }

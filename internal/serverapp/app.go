@@ -12,7 +12,6 @@ import (
 	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/logging"
 	"tidb-graphql/internal/observability"
-	"tidb-graphql/internal/planner"
 	"tidb-graphql/internal/schemarefresh"
 	"tidb-graphql/internal/tlscert"
 )
@@ -37,7 +36,6 @@ type App struct {
 	db         *sql.DB
 	dbStatsReg interface{ Unregister() error }
 
-	limits         *planner.PlanLimits
 	availableRoles []string
 	queryExecutor  dbexec.QueryExecutor
 

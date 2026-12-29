@@ -265,6 +265,8 @@ func ParseAggregateSelection(table introspection.Table, field *ast.Field, fragme
 		return selection
 	}
 
+	visitedFragments := make(map[string]struct{})
+
 	var visitSelections func(selections []ast.Selection)
 	visitSelections = func(selections []ast.Selection) {
 		for _, aggSel := range selections {
@@ -277,15 +279,15 @@ func ParseAggregateSelection(table introspection.Table, field *ast.Field, fragme
 				case "count":
 					selection.Count = true
 				case "countDistinct":
-					selection.CountDistinctColumns = mergeColumns(selection.CountDistinctColumns, extractColumnNames(f, table, false))
+					selection.CountDistinctColumns = mergeColumns(selection.CountDistinctColumns, extractColumnNames(f, table, fragments, false))
 				case "avg":
-					selection.AvgColumns = mergeColumns(selection.AvgColumns, extractColumnNames(f, table, true))
+					selection.AvgColumns = mergeColumns(selection.AvgColumns, extractColumnNames(f, table, fragments, true))
 				case "sum":
-					selection.SumColumns = mergeColumns(selection.SumColumns, extractColumnNames(f, table, true))
+					selection.SumColumns = mergeColumns(selection.SumColumns, extractColumnNames(f, table, fragments, true))
 				case "min":
-					selection.MinColumns = mergeColumns(selection.MinColumns, extractColumnNames(f, table, false))
+					selection.MinColumns = mergeColumns(selection.MinColumns, extractColumnNames(f, table, fragments, false))
 				case "max":
-					selection.MaxColumns = mergeColumns(selection.MaxColumns, extractColumnNames(f, table, false))
+					selection.MaxColumns = mergeColumns(selection.MaxColumns, extractColumnNames(f, table, fragments, false))
 				}
 			case *ast.InlineFragment:
 				if f.SelectionSet != nil {
@@ -293,6 +295,9 @@ func ParseAggregateSelection(table introspection.Table, field *ast.Field, fragme
 				}
 			case *ast.FragmentSpread:
 				if fragments == nil || f.Name == nil {
+					continue
+				}
+				if _, seen := visitedFragments[f.Name.Value]; seen {
 					continue
 				}
 				def, ok := fragments[f.Name.Value]
@@ -303,6 +308,7 @@ func ParseAggregateSelection(table introspection.Table, field *ast.Field, fragme
 				if !ok || fragment.SelectionSet == nil {
 					continue
 				}
+				visitedFragments[f.Name.Value] = struct{}{}
 				visitSelections(fragment.SelectionSet.Selections)
 			}
 		}
@@ -313,31 +319,58 @@ func ParseAggregateSelection(table introspection.Table, field *ast.Field, fragme
 	return selection
 }
 
-// extractColumnNames extracts database column names from a GraphQL field selection.
-func extractColumnNames(field *ast.Field, table introspection.Table, numericOnly bool) []string {
+// extractColumnNames returns the database columns chosen inside one aggregate, such as max, directly or through
+// fragments. Each column is returned once.
+func extractColumnNames(field *ast.Field, table introspection.Table, fragments map[string]ast.Definition, numericOnly bool) []string {
 	if field == nil || field.SelectionSet == nil {
 		return nil
 	}
 
-	var columns []string
-	for _, sel := range field.SelectionSet.Selections {
-		f, ok := sel.(*ast.Field)
-		if !ok || f.Name == nil {
-			continue
+	columnByField := make(map[string]string, len(table.Columns))
+	for _, col := range table.Columns {
+		if !numericOnly || introspection.EffectiveGraphQLType(col).IsNumeric() {
+			columnByField[introspection.GraphQLFieldName(col)] = col.Name
 		}
+	}
 
-		fieldName := f.Name.Value
-		// Find the actual column name from GraphQL field name
-		for _, col := range table.Columns {
-			if introspection.GraphQLFieldName(col) == fieldName {
-				if numericOnly && !introspection.EffectiveGraphQLType(col).IsNumeric() {
+	var columns []string
+	seenColumns := make(map[string]struct{})
+	visitedFragments := make(map[string]struct{})
+	var visit func(selections []ast.Selection)
+	visit = func(selections []ast.Selection) {
+		for _, selection := range selections {
+			switch sel := selection.(type) {
+			case *ast.Field:
+				if sel.Name == nil {
 					continue
 				}
-				columns = append(columns, col.Name)
-				break
+				name, ok := columnByField[sel.Name.Value]
+				if !ok {
+					continue
+				}
+				if _, seen := seenColumns[name]; !seen {
+					seenColumns[name] = struct{}{}
+					columns = append(columns, name)
+				}
+			case *ast.InlineFragment:
+				if sel.SelectionSet != nil {
+					visit(sel.SelectionSet.Selections)
+				}
+			case *ast.FragmentSpread:
+				if sel.Name == nil {
+					continue
+				}
+				if _, seen := visitedFragments[sel.Name.Value]; seen {
+					continue
+				}
+				visitedFragments[sel.Name.Value] = struct{}{}
+				if fragment, ok := fragments[sel.Name.Value].(*ast.FragmentDefinition); ok && fragment.SelectionSet != nil {
+					visit(fragment.SelectionSet.Selections)
+				}
 			}
 		}
 	}
+	visit(field.SelectionSet.Selections)
 
 	return columns
 }

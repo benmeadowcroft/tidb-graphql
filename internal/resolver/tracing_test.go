@@ -38,7 +38,7 @@ func TestMutationDeleteResolver_EmitsTracingSpan(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(7)}
@@ -116,7 +116,7 @@ func TestMutationDeleteResolver_NotFound_EmitsTypedFailureSpan(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(7)}
@@ -202,7 +202,7 @@ func TestMutationCreateResolver_InvalidInput_EmitsTypedFailureSpan(t *testing.T)
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	mock.ExpectBegin()
 	mock.ExpectRollback()
@@ -280,7 +280,7 @@ func TestMutationDeleteResolver_ExecutionError_EmitsErrorStatus(t *testing.T) {
 	}
 	renamePrimaryKeyID(&table)
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{table}}
-	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(dbexec.NewStandardExecutor(db), dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	pkCols := introspection.PrimaryKeyColumns(table)
 	pkValues := map[string]interface{}{"id": int64(7)}
@@ -453,7 +453,7 @@ func TestBatchManyToMany_EmitsTracingSpan(t *testing.T) {
 	}
 
 	schema := &introspection.Schema{Tables: []introspection.Table{users, tags}}
-	r := NewResolver(executor, schema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	ctx := NewBatchingContext(context.Background())
 	state, ok := GetBatchState(ctx)

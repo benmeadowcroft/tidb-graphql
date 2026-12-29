@@ -8,6 +8,7 @@ import (
 	"tidb-graphql/internal/observability"
 	"tidb-graphql/internal/planner"
 
+	"github.com/graphql-go/graphql"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -27,6 +28,54 @@ type batchConnectionPlan struct {
 // errBatchSkip is a sentinel error returned by runBatchConnectionChunks when
 // ErrNoPrimaryKey is encountered; the caller should return (nil, false, nil).
 var errBatchSkip = errors.New("batch skip")
+
+// connectionFromBatch returns one parent's connection from the batch called key, which fetch runs the first time it is
+// needed. A batch has one result for the whole request. If it fails, every parent gets its error. ok is false if the
+// batch was skipped and the caller should query for this parent alone.
+func (r *Resolver) connectionFromBatch(
+	p graphql.ResolveParams,
+	state *batchState,
+	key string,
+	relation string,
+	parentID string,
+	fetch func() (map[string]map[string]interface{}, error),
+) (result map[string]interface{}, ok bool, err error) {
+	metrics := graphQLMetricsFromContext(p.Context)
+
+	connections := state.getConnectionRows(key)
+	err = state.getBatchError(key)
+	if connections != nil || err != nil {
+		state.IncrementCacheHit()
+		if metrics != nil {
+			metrics.RecordBatchCacheHit(p.Context, relation)
+		}
+	} else {
+		state.IncrementCacheMiss()
+		if metrics != nil {
+			metrics.RecordBatchCacheMiss(p.Context, relation)
+		}
+		connections, err = fetch()
+		switch {
+		case errors.Is(err, errBatchSkip):
+			return nil, false, nil
+		case err != nil:
+			state.setBatchError(key, err)
+		default:
+			if connections == nil {
+				connections = map[string]map[string]interface{}{}
+			}
+			seedBatchGroup(state, key, connections)
+			state.setConnectionRows(key, connections)
+		}
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	if result, ok := connections[parentID]; ok {
+		return result, true, nil
+	}
+	return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
+}
 
 // runBatchConnectionChunks executes the shared chunk→scan→group→build loop
 // used by tryBatchOneToManyConnection, tryBatchManyToManyConnection, and
@@ -63,6 +112,9 @@ func runBatchConnectionChunks(
 
 	groupedConnections = make(map[string]map[string]interface{})
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if metrics != nil {
 		metrics.RecordBatchParentCount(ctx, int64(chunkCount), bp.relation)
 	}

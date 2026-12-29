@@ -28,7 +28,7 @@ func TestBuildGraphQLSchema_IncludesAsOfDirective(t *testing.T) {
 	}
 	renamePrimaryKeyID(&users)
 
-	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{users}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	schema, err := r.BuildGraphQLSchema()
 	if err != nil {
 		t.Fatalf("BuildGraphQLSchema() error = %v", err)
@@ -45,7 +45,7 @@ func TestBuildGraphQLSchema_IncludesAsOfDirective(t *testing.T) {
 
 func TestAsOfRootAndNestedResolversPropagateSnapshot(t *testing.T) {
 	executor := &snapshotRoutingExecutor{}
-	r := NewResolver(executor, simpleAsOfSchema(), nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, simpleAsOfSchema(), 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	if err != nil {
@@ -82,7 +82,7 @@ func TestAsOfRootAndNestedResolversPropagateSnapshot(t *testing.T) {
 
 func TestAsOfMixedSnapshotsDoNotShareBatchCache(t *testing.T) {
 	executor := &snapshotRoutingExecutor{}
-	r := NewResolver(executor, simpleAsOfSchema(), nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, simpleAsOfSchema(), 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	if err != nil {
@@ -144,7 +144,7 @@ func TestAsOfTotalCountUsesSnapshotContext(t *testing.T) {
 			{{1}},
 		},
 	}
-	r := NewResolver(executor, simpleUsersOnlySchema(), nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, simpleUsersOnlySchema(), 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	schema, err := r.BuildGraphQLSchema()
 	if err != nil {
@@ -206,7 +206,7 @@ func TestAsOfNodeQueryUsesSnapshotContext(t *testing.T) {
 		t.Fatalf("expected field selection, got %T", op.SelectionSet.Selections[0])
 	}
 
-	r := NewResolver(executor, dbSchema, nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(executor, dbSchema, 0, schemafilter.Config{}, naming.DefaultConfig())
 
 	result, err := r.makeNodeResolver()(graphql.ResolveParams{
 		Args: map[string]any{
@@ -240,7 +240,7 @@ func TestAsOfNodeQueryUsesSnapshotContext(t *testing.T) {
 }
 
 func TestWithSnapshotContextUsesAnalysisValidationTime(t *testing.T) {
-	r := NewResolver(nil, simpleUsersOnlySchema(), nil, 0, schemafilter.Config{}, naming.DefaultConfig())
+	r := NewResolver(nil, simpleUsersOnlySchema(), 0, schemafilter.Config{}, naming.DefaultConfig())
 	field := &ast.Field{
 		Name: &ast.Name{Value: "users"},
 		Directives: []*ast.Directive{

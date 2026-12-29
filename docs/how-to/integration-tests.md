@@ -20,13 +20,32 @@ shell because saved Go settings are disabled. If the helper reports a conflictin
 check `/etc/tidb-graphql` and `tests/integration` for `tidb-graphql` or `tidb-graphql.*` files.
 
 Standalone TiDB lacks TiKV/PD, so `TestAsOf*` skips as in CI. Any other top-level skip, a test
-failure or zero passes fails the run. For historical reads use a full cluster below.
+failure or zero passes fails the run. For historical reads use the full stack below.
+
+### With TiKV and PD
+
+This runs every test, including `TestAsOf*`, on the storage that real deployments use.
+
+```bash
+just test-integration-local-full
+```
+
+It works in the same way, but starts TiKV and PD as well. Any skipped test fails the run, and so does
+a run in which no `TestAsOf*` passes. It is optional because it needs more from the computer. On one
+Mac with a 6 GB virtual machine for its containers, it used about 4 GB of that memory. The two extra
+images take about 1.9 GB of disk.
+
+If a container stops, the run ends and says which one. If that container's log shows no error, the
+engine probably ran out of memory. Give its virtual machine more, or use `just test-integration-local`.
+
+With `nerdctl`, you can ignore the warning "failed to remove hosts file" at the end.
 
 ### Interrupted runs
 
-Ctrl-C, terminal hangup and a closed output pipe normally stop the tests and remove the container. After a forced kill or engine failure,
-use your chosen CLI to identify leftovers. Match the ID printed by the recipe and confirm the run
-has stopped before removing that specific container.
+Ctrl-C, terminal hangup and a closed output pipe normally stop the tests and remove the containers. After a forced kill or engine failure,
+use your chosen CLI to identify leftovers. Match the IDs printed by the recipe and confirm the run
+has stopped before removing those specific containers. Remove the `pd` container last, because the
+others use its network.
 
 ```bash
 nerdctl ps -a --filter label=tidb-graphql.integration=true

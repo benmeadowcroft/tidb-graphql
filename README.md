@@ -139,9 +139,10 @@ Notes:
 - `just build` outputs `bin/tidb-graphql`.
 - `just test-unit` runs fast unit tests in `./internal/...`.
 - `just test-integration-local` starts a disposable TiDB, runs the suite and removes the container.
+- `just test-integration-local-full` does the same with TiKV and PD, so that it can test `@asOf`. It needs about 4 GB of memory.
   Start a local container engine first (macOS or Linux).
 - `just test-integration` uses a self-managed test database or TiDB Cloud. See
-  [integration test setup](docs/how-to/integration-tests.md) for credentials and full `@asOf` coverage.
+  [integration test setup](docs/how-to/integration-tests.md) for credentials.
 
 ## License
 

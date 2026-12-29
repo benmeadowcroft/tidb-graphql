@@ -23,38 +23,29 @@ Unit tests are located in `internal/*/` directories alongside the source code.
 
 ### Run Integration Tests
 
-Integration tests require TiDB Cloud Serverless credentials.
-
-1. **Setup credentials:**
-
-   ```bash
-   cp .env.test.example .env.test
-   # Edit .env.test with your TiDB Cloud credentials
-   ```
-
-2. **Run tests:**
-
-   ```bash
-   just test-integration
-   ```
-
-### Against a local TiDB container
-
-The tests also run against a standalone TiDB, e.g. `docker run -d -p 4000:4000 pingcap/tidb:v8.5.5`.
-Give `root` a password first (the helpers skip when `TIDB_PASSWORD` is empty), then:
+On macOS or Linux, start your local container engine and run:
 
 ```bash
-TIDB_HOST=127.0.0.1 TIDB_USER=root TIDB_PASSWORD=<password> TIDB_TLS_MODE=false just test-integration
+just test-integration-local
 ```
+
+Each run uses a fresh standalone TiDB and removes it afterwards. No `.env.test` is needed.
+Only `TestAsOf*` should skip. Run one suite at a time because the HTTP tests use fixed ports.
+
+For a self-managed test cluster or TiDB Cloud, follow the
+[integration setup guide](../docs/how-to/integration-tests.md) to configure `.env.test` and run
+`just test-integration`. Use this route with TiKV/PD for historical reads.
 
 ### In CI
 
 The `integration` job in [`container-and-platforms.yml`](../.github/workflows/container-and-platforms.yml)
-runs the suite this way on every PR, push to `main` and release tag, against a `pingcap/tidb`
+runs the suite on every PR, push to `main` and release tag, against a `pingcap/tidb`
 service container. The container image is only published if it passes. The `@asOf` tests skip
 there (see below).
 
 ### Run All Tests
+
+This uses the externally configured `just test-integration` recipe.
 
 ```bash
 just test

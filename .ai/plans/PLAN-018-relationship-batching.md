@@ -1,6 +1,6 @@
 # PLAN-018: Return the same related rows with and without batching
 
-Status: Approved
+Status: Complete
 Owner: Codex
 Risk: High (SQL safety, query limits, public GraphQL behaviour)
 Last updated: 2026-12-30 (UTC)
@@ -252,7 +252,17 @@ Retried separately and verified statistics for all rows before measuring.
   metadata error disclosure and the source of each input type.
 - 2026-12-30, Ben approved the final draft in this Codex conversation (“Plan is approved”).
   Approved draft SHA-256 `574000483b6cef7621ab18033e6b5a4d58c8f4708812c9094f221fa6f06559e5`.
+- 2026-12-30, independent Codex code review of `9d07d59..98307d6`. Used a fresh session
+  because the Claude authorization covered plan review only. No P0 or P1. Accepted two P2s
+  on conflicting type metadata and coverage of lazy totals for adjacent numeric keys.
+- 2026-12-30, same reviewer checked `98307d6..4847c69`. Both P2s resolved, no new findings.
+  Separate count and sum queries passed on v8.5.5 and v8.5.8, each using five statements
+  with batching off and four with batching on. Formatting, tidy, vet, lint and race tests passed.
+  The final v8.5.5 full-stack rerun passed all 144 tests with no skips.
 
 ## Outcome
 
-Pending.
+B2 and B3 implemented on the local `fix/relationship-batching` branch. All four relationship
+paths use one position join per chunk. Shared names work for lists, counts and aggregates.
+No changes to direct key bindings, row conversion, CI or release configuration. Remote CI and
+release remain pending.

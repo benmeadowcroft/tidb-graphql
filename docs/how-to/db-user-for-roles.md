@@ -4,10 +4,10 @@ Goal: set up a TiDB user with minimal privileges that relies entirely on roles f
 
 ## Why this matters
 
-When `server.auth.db_role_enabled` is true, tidb-graphql uses `SET ROLE` to restrict access based on JWT claims. However, SET ROLE only affects **role-based privileges**, not direct user grants. If your database user has `SELECT ON *.*` or `SELECT ON database.*`, those privileges would remain active regardless of what role is set. If overly broad grants are detected when role based authorization is enabled the system will fail to start.
+When `server.auth.db_role_enabled` is true, tidb-graphql uses `SET ROLE` to restrict access based on JWT claims. However, SET ROLE only affects **role-based privileges**, not direct user grants. A privilege that is granted to the user itself applies to every request, whatever its role is. So from version 0.14, the server doesn't start if its user has any privilege of its own on a database that it serves. With an earlier version, check it yourself as in [step 3](#3-verify-the-user-has-correct-privileges).
 
 For role-based authorization to work correctly, your database user must:
-1. Have **no direct SELECT privileges** on the target database
+1. Have **no privileges of its own** on the databases that the server uses: not on the database, a table or a column, and not for writing either
 2. Have only the ability to assume roles
 3. Rely entirely on roles for table access
 
@@ -36,6 +36,11 @@ GRANT SELECT ON tidb_graphql_tutorial.* TO app_introspect;
 GRANT SELECT ON mysql.role_edges TO app_introspect;
 ```
 
+Grant whole tables to roles. Grants on single columns, such as `GRANT SELECT(id, name) ON ...`, don't work well here yet. TiDB applies them from v8.5.6, and refuses any other column, but the GraphQL schema doesn't follow them:
+
+- A table is missing if the role only has grants on some of its columns.
+- If the role also has a privilege such as `INSERT` on the whole table, every column is there. A query for a column that the role can't read fails with `access denied`.
+
 ## 2) Create a restricted database user
 
 Create a new user with minimal privileges - only what's needed to connect and assume roles:
@@ -58,7 +63,9 @@ GRANT app_admin TO 'tidb_graphql'@'%';
 GRANT app_introspect TO 'tidb_graphql'@'%';
 ```
 
-**Important:** Do NOT grant SELECT directly on your application tables. The user should only access tables through roles.
+**Important:** Do NOT grant anything on your application tables to the user itself. If every role may read a table, grant it to each role.
+
+Use a user name that has only one account. If there is another one with the same name and a different host, such as `'tidb_graphql'@'%'` beside `'tidb_graphql'@'10.0.%'`, the grants of one can apply to the other.
 
 ## 3) Verify the user has correct privileges
 
@@ -79,7 +86,16 @@ You should see output like:
 +-----------------------------------------------------------------------------------------------------+
 ```
 
-You should **NOT** see any `GRANT SELECT ON tidb_graphql_tutorial.*` or `GRANT SELECT ON *.*`.
+You should **NOT** see any grant on `tidb_graphql_tutorial` or its tables, or a grant of data privileges such as `SELECT` or `INSERT` on `*.*`.
+
+The server uses this check, which also covers grants that `SHOW GRANTS` doesn't list:
+
+```sql
+SET ROLE NONE;
+SHOW DATABASES;
+```
+
+`tidb_graphql_tutorial` must not be in the list. TiDB only lists databases that the user has a privilege on.
 
 ## 4) Test role switching
 
@@ -159,29 +175,35 @@ go run ./scripts/jwt-mint --issuer https://localhost:9000 --audience tidb-graphq
 
 ## 7) Start the server
 
-When tidb-graphql starts with `server.auth.db_role_enabled: true`, it validates that the database user doesn't have overly broad privileges. If validation passes, you'll see a log message like:
+When tidb-graphql starts with `server.auth.db_role_enabled: true`, it checks that the database user has no privileges of its own on the databases that it serves. If the check passes, you'll see a log message like:
 
 ```
 INFO database user privileges validated for role-based authorization
 ```
 
-If the user has direct SELECT privileges, the server will fail to start with an error explaining the issue.
+If it has any, the server doesn't start. The log names the databases and lists the user's grants.
 
 ## Troubleshooting
 
-### Server fails with "database user has overly broad privileges"
+### Server fails with "the database user has privileges of its own"
 
-Your database user has direct SELECT access. Check grants:
+Your database user can use a database without a role. Check grants:
 
 ```sql
 SHOW GRANTS FOR 'tidb_graphql'@'%';
 ```
 
-If you see `GRANT SELECT ON myapp.*` or similar, revoke it:
+If you see `GRANT SELECT ON myapp.*` or similar, grant it to the roles that need it, and revoke it from the user:
 
 ```sql
+GRANT SELECT ON myapp.* TO app_viewer;
 REVOKE SELECT ON myapp.* FROM 'tidb_graphql'@'%';
 ```
+
+If no grant explains it:
+- `SHOW DATABASES` on `*.*` also counts, because TiDB then lists every database. Revoke it. Other server-wide privileges that don't give access to data, such as `PROCESS`, are fine.
+- A grant on a table that was dropped still counts, because it would apply to a new table with the same name.
+- Another account with the same name and a different host can have the grant. Look for one with `SELECT user, host FROM mysql.user` as an administrator.
 
 ### "role not allowed" errors
 
@@ -191,7 +213,7 @@ The JWT contains a role that isn't granted to the database user. Either:
 
 ### Queries succeed when they should fail
 
-Double-check that the database user has no direct table privileges. The server validates this at startup, but if you modified privileges after starting, restart the server.
+Double-check that the database user has no privileges of its own. The server validates this at startup, but if you modified privileges after starting, restart the server.
 
 ---
 # Related Docs

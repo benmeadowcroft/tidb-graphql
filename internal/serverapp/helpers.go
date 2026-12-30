@@ -451,25 +451,24 @@ func matchesAnyRolePattern(role string, patterns []string) bool {
 	return false
 }
 
-// validateDBRolePrivileges validates that the connecting user's privileges are
-// compatible with role-based authorization for all of the given target databases.
-func validateDBRolePrivileges(ctx context.Context, db *sql.DB, targetDatabases []string, logger *logging.Logger) error {
+// validateDBRolePrivileges returns an error if the database user can use any of databases without a role.
+func validateDBRolePrivileges(ctx context.Context, db *sql.DB, databases []string, logger *logging.Logger) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	result, err := introspection.ValidateRoleBasedAuthPrivileges(ctx, db, targetDatabases)
+	found, grants, err := introspection.OwnPrivileges(ctx, db, databases)
 	if err != nil {
 		logger.Error("failed to validate database user privileges", slog.String("error", err.Error()))
 		return err
 	}
-
-	if !result.Valid {
-		logger.Error("database user has privileges incompatible with role-based authorization",
-			slog.String("reason", "user has direct SELECT privileges that override SET ROLE restrictions"),
-			slog.Any("problematic_grants", result.BroadPrivileges),
-			slog.String("hint", "create a restricted database user with only role-assumption privileges, not direct table access"),
+	if len(found) > 0 {
+		logger.Error("the database user has privileges of its own, which apply whatever the role is",
+			slog.Any("databases", found),
+			slog.Any("grants", grants),
+			slog.String("hint", "revoke the user's own grants on these databases, and SHOW DATABASES, and grant what is needed to the roles. "+
+				"If no grant explains it, look for another account with the same name and a different host"),
 		)
-		return fmt.Errorf("database user has overly broad privileges for role-based authorization")
+		return fmt.Errorf("the database user has privileges of its own on %s, but with server.auth.db_role_enabled it must only have roles", strings.Join(found, ", "))
 	}
 
 	logger.Info("database user privileges validated for role-based authorization")

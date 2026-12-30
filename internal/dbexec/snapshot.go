@@ -127,7 +127,7 @@ func (r *reservedConn) cleanup(ctx context.Context) error {
 		cleanupErr = errors.Join(cleanupErr, r.cleanups[i](cleanupCtx, r.conn))
 	}
 	if cleanupErr != nil || r.discard {
-		cleanupErr = errors.Join(cleanupErr, discardConn(r.conn))
+		cleanupErr = errors.Join(cleanupErr, DiscardConn(r.conn))
 	}
 	if err := r.conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
 		cleanupErr = errors.Join(cleanupErr, err)
@@ -137,7 +137,8 @@ func (r *reservedConn) cleanup(ctx context.Context) error {
 	return cleanupErr
 }
 
-func discardConn(conn *sql.Conn) error {
+// DiscardConn closes conn's connection to the database, instead of letting the pool use it again.
+func DiscardConn(conn *sql.Conn) error {
 	if conn == nil {
 		return nil
 	}

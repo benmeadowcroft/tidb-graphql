@@ -5,6 +5,16 @@ CREATE ROLE IF NOT EXISTS app_viewer;
 CREATE ROLE IF NOT EXISTS app_admin;
 CREATE ROLE IF NOT EXISTS app_introspect;
 
+-- A table must exist before it can be granted. The seed-data service replaces these placeholders with the real tables, and
+-- the grants stay.
+CREATE DATABASE IF NOT EXISTS tidb_graphql_tutorial;
+CREATE TABLE IF NOT EXISTS tidb_graphql_tutorial.products (id INT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tidb_graphql_tutorial.product_reviews (id INT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tidb_graphql_tutorial.categories (id INT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tidb_graphql_tutorial.product_categories (id INT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tidb_graphql_tutorial.orders (id INT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tidb_graphql_tutorial.order_items (id INT PRIMARY KEY);
+
 GRANT SELECT ON tidb_graphql_tutorial.products TO app_viewer;
 GRANT SELECT ON tidb_graphql_tutorial.product_reviews TO app_viewer;
 GRANT SELECT ON tidb_graphql_tutorial.categories TO app_viewer;

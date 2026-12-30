@@ -162,8 +162,11 @@ services:
     restart: "no"
 
   jwks:
-    image: golang:1.25
+    image: golang:1.26
     working_dir: /workspace
+    environment:
+      # If go.mod needs a newer Go than this image has, download it.
+      GOTOOLCHAIN: auto
     volumes:
       - ../../../:/workspace
       - pki:/pki:ro

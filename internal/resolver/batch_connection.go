@@ -15,14 +15,13 @@ import (
 // batchConnectionPlan carries the per-relationship metadata that is constant
 // across all chunks and parents in a batch connection execution.
 type batchConnectionPlan struct {
-	table         introspection.Table
-	selection     []introspection.Column
-	orderBy       *planner.OrderBy
-	orderByKey    string
-	cursorCols    []introspection.Column
-	first         int
-	parentAliases []string
-	relation      string
+	table      introspection.Table
+	selection  []introspection.Column
+	orderBy    *planner.OrderBy
+	orderByKey string
+	cursorCols []introspection.Column
+	first      int
+	relation   string
 }
 
 // errBatchSkip is a sentinel error returned by runBatchConnectionChunks when
@@ -82,7 +81,6 @@ func (r *Resolver) connectionFromBatch(
 // tryBatchEdgeListConnection.
 //
 // chunkFn plans a single chunk into a SQLQuery.
-// groupFn groups scanned rows by their parent-alias key string.
 // perParentFn builds the Count and AggregateBase SQLQuery for one parent;
 //
 //	its argument is whatever value the caller stored in parentValueByKey.
@@ -93,17 +91,16 @@ func runBatchConnectionChunks(
 	ctx context.Context,
 	r *Resolver,
 	bp batchConnectionPlan,
-	chunkCount int,
+	chunk []planner.ParentTuple,
 	metrics *observability.GraphQLMetrics,
 	chunkFn func() (planner.SQLQuery, error),
-	groupFn func(results []map[string]interface{}) map[string][]map[string]interface{},
 	perParentFn func(parentID string) (planner.SQLQuery, planner.SQLQuery, error),
 ) (groupedConnections map[string]map[string]interface{}, err error) {
 	outcome := ""
 	ctx, span := startResolverSpan(ctx, "graphql.batch.connection",
 		attribute.String("db.table", bp.table.Name),
 		attribute.String("relation_type", bp.relation),
-		attribute.Int("graphql.batch.parent_count", chunkCount),
+		attribute.Int("graphql.batch.parent_count", len(chunk)),
 	)
 	defer func() {
 		finishResolverSpan(span, err, outcome)
@@ -116,7 +113,7 @@ func runBatchConnectionChunks(
 		return nil, err
 	}
 	if metrics != nil {
-		metrics.RecordBatchParentCount(ctx, int64(chunkCount), bp.relation)
+		metrics.RecordBatchParentCount(ctx, int64(len(chunk)), bp.relation)
 	}
 	planned, err := chunkFn()
 	if err != nil {
@@ -138,7 +135,7 @@ func runBatchConnectionChunks(
 	if err != nil {
 		return nil, normalizeQueryError(err)
 	}
-	results, err := scanRowsWithExtras(rows, bp.selection, bp.parentAliases)
+	results, err := scanRowsWithExtras(rows, bp.selection, []string{positionField})
 	rows.Close()
 	if err != nil {
 		return nil, err
@@ -149,7 +146,10 @@ func runBatchConnectionChunks(
 		metrics.RecordBatchResultRows(ctx, int64(len(results)), bp.relation)
 	}
 
-	grouped := groupFn(results)
+	grouped, err := groupByPosition(results, chunk)
+	if err != nil {
+		return nil, err
+	}
 	for parentID, parentRows := range grouped {
 		hasNext := len(parentRows) > bp.first
 		if hasNext {

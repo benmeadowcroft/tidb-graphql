@@ -137,11 +137,11 @@ func TestUniqueParentValues(t *testing.T) {
 			{"id": 1}, // duplicate
 			{"id": 3},
 		}
-		values := uniqueParentValues(rows, "id")
+		values := uniqueParentTuples(rows, []string{"id"})
 		assert.Len(t, values, 3)
-		assert.Contains(t, values, 1)
-		assert.Contains(t, values, 2)
-		assert.Contains(t, values, 3)
+		assert.Contains(t, values, planner.ParentTuple{Values: []any{1}})
+		assert.Contains(t, values, planner.ParentTuple{Values: []any{2}})
+		assert.Contains(t, values, planner.ParentTuple{Values: []any{3}})
 	})
 
 	t.Run("skips nil values", func(t *testing.T) {
@@ -150,12 +150,12 @@ func TestUniqueParentValues(t *testing.T) {
 			{"id": nil},
 			{"id": 2},
 		}
-		values := uniqueParentValues(rows, "id")
+		values := uniqueParentTuples(rows, []string{"id"})
 		assert.Len(t, values, 2)
 	})
 
 	t.Run("handles empty rows", func(t *testing.T) {
-		values := uniqueParentValues([]map[string]interface{}{}, "id")
+		values := uniqueParentTuples([]map[string]interface{}{}, []string{"id"})
 		assert.Empty(t, values)
 	})
 
@@ -164,7 +164,7 @@ func TestUniqueParentValues(t *testing.T) {
 			{"other": 1},
 			{"other": 2},
 		}
-		values := uniqueParentValues(rows, "id")
+		values := uniqueParentTuples(rows, []string{"id"})
 		assert.Empty(t, values)
 	})
 
@@ -174,7 +174,7 @@ func TestUniqueParentValues(t *testing.T) {
 			{"id": int64(1)}, // same value, different type
 			{"id": int(2)},
 		}
-		values := uniqueParentValues(rows, "id")
+		values := uniqueParentTuples(rows, []string{"id"})
 		// Both int(1) and int64(1) should be deduplicated as "1"
 		assert.Len(t, values, 2)
 	})
@@ -248,62 +248,69 @@ func TestMergeGrouped(t *testing.T) {
 }
 
 func TestChunkValues(t *testing.T) {
+	tuples := func(vals ...int) []planner.ParentTuple {
+		var out []planner.ParentTuple
+		for _, v := range vals {
+			out = append(out, planner.ParentTuple{Values: []any{v}})
+		}
+		return out
+	}
 	t.Run("returns nil for empty values", func(t *testing.T) {
-		chunks := chunkValues([]interface{}{}, 10)
+		chunks := chunkParentTuples(tuples(), 10)
 		assert.Nil(t, chunks)
 	})
 
 	t.Run("returns single chunk when values fit", func(t *testing.T) {
-		values := []interface{}{1, 2, 3}
-		chunks := chunkValues(values, 10)
+		values := tuples(1, 2, 3)
+		chunks := chunkParentTuples(values, 10)
 
 		require.Len(t, chunks, 1)
 		assert.Equal(t, values, chunks[0])
 	})
 
 	t.Run("returns single chunk when max is zero", func(t *testing.T) {
-		values := []interface{}{1, 2, 3}
-		chunks := chunkValues(values, 0)
+		values := tuples(1, 2, 3)
+		chunks := chunkParentTuples(values, 0)
 
 		require.Len(t, chunks, 1)
 		assert.Equal(t, values, chunks[0])
 	})
 
 	t.Run("returns single chunk when max is negative", func(t *testing.T) {
-		values := []interface{}{1, 2, 3}
-		chunks := chunkValues(values, -5)
+		values := tuples(1, 2, 3)
+		chunks := chunkParentTuples(values, -5)
 
 		require.Len(t, chunks, 1)
 		assert.Equal(t, values, chunks[0])
 	})
 
 	t.Run("splits into multiple chunks", func(t *testing.T) {
-		values := []interface{}{1, 2, 3, 4, 5}
-		chunks := chunkValues(values, 2)
+		values := tuples(1, 2, 3, 4, 5)
+		chunks := chunkParentTuples(values, 2)
 
 		require.Len(t, chunks, 3)
-		assert.Equal(t, []interface{}{1, 2}, chunks[0])
-		assert.Equal(t, []interface{}{3, 4}, chunks[1])
-		assert.Equal(t, []interface{}{5}, chunks[2])
+		assert.Equal(t, tuples(1, 2), chunks[0])
+		assert.Equal(t, tuples(3, 4), chunks[1])
+		assert.Equal(t, tuples(5), chunks[2])
 	})
 
 	t.Run("handles exact division", func(t *testing.T) {
-		values := []interface{}{1, 2, 3, 4}
-		chunks := chunkValues(values, 2)
+		values := tuples(1, 2, 3, 4)
+		chunks := chunkParentTuples(values, 2)
 
 		require.Len(t, chunks, 2)
-		assert.Equal(t, []interface{}{1, 2}, chunks[0])
-		assert.Equal(t, []interface{}{3, 4}, chunks[1])
+		assert.Equal(t, tuples(1, 2), chunks[0])
+		assert.Equal(t, tuples(3, 4), chunks[1])
 	})
 
 	t.Run("handles single element chunks", func(t *testing.T) {
-		values := []interface{}{1, 2, 3}
-		chunks := chunkValues(values, 1)
+		values := tuples(1, 2, 3)
+		chunks := chunkParentTuples(values, 1)
 
 		require.Len(t, chunks, 3)
-		assert.Equal(t, []interface{}{1}, chunks[0])
-		assert.Equal(t, []interface{}{2}, chunks[1])
-		assert.Equal(t, []interface{}{3}, chunks[2])
+		assert.Equal(t, tuples(1), chunks[0])
+		assert.Equal(t, tuples(2), chunks[1])
+		assert.Equal(t, tuples(3), chunks[2])
 	})
 }
 
@@ -326,34 +333,23 @@ func TestStableArgsKey_Deterministic(t *testing.T) {
 	assert.Equal(t, stableArgsKey(args1), stableArgsKey(args2))
 }
 
-func TestGroupByAlias(t *testing.T) {
-	rows := []map[string]interface{}{
-		{"id": 1, "name": "a", "alias": 10},
-		{"id": 2, "name": "b", "alias": 10},
-		{"id": 3, "name": "c", "alias": 20},
+func TestGroupByPosition(t *testing.T) {
+	for _, chunk := range [][]planner.ParentTuple{
+		{{Values: []any{10}}, {Values: []any{20}}},
+		{{Values: []any{7, "ann"}}, {Values: []any{7, "ANN"}}},
+	} {
+		rows := []map[string]any{{"id": 1, positionField: int64(0)}, {"id": 2, positionField: int64(0)}, {"id": 3, positionField: int64(1)}}
+		grouped, err := groupByPosition(rows, chunk)
+		require.NoError(t, err)
+		assert.Len(t, grouped, 2)
+		assert.Equal(t, []map[string]any{{"id": 1}, {"id": 2}}, grouped[tupleKeyFromValues(chunk[0].Values)])
+		assert.Equal(t, []map[string]any{{"id": 3}}, grouped[tupleKeyFromValues(chunk[1].Values)])
+		for _, bad := range []any{nil, -1, 2, "1", 1.5} {
+			got, err := groupByPosition([]map[string]any{{positionField: 0}, {positionField: bad}}, chunk)
+			require.Error(t, err)
+			assert.Nil(t, got)
+		}
 	}
-
-	grouped := groupByAlias(rows, "alias")
-	assert.Len(t, grouped, 2)
-	assert.Len(t, grouped["10"], 2)
-	assert.Len(t, grouped["20"], 1)
-
-	for _, row := range grouped["10"] {
-		_, ok := row["alias"]
-		assert.False(t, ok)
-	}
-}
-
-func TestGroupByAliasesComposite(t *testing.T) {
-	rows := []map[string]interface{}{
-		{"id": 1, "__batch_parent_0": 7, "__batch_parent_1": 10},
-		{"id": 2, "__batch_parent_0": 7, "__batch_parent_1": 10},
-		{"id": 3, "__batch_parent_0": 7, "__batch_parent_1": 11},
-	}
-	grouped := groupByAliases(rows, []string{"__batch_parent_0", "__batch_parent_1"})
-	assert.Len(t, grouped, 2)
-	assert.Len(t, grouped[tupleKeyFromValues([]interface{}{7, 10})], 2)
-	assert.Len(t, grouped[tupleKeyFromValues([]interface{}{7, 11})], 1)
 }
 
 func TestScanRowsWithExtras(t *testing.T) {

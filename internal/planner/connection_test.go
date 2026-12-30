@@ -639,14 +639,14 @@ func TestPlanOneToManyConnectionBatch(t *testing.T) {
 		{Name: "user_id"},
 	}
 
-	query, err := PlanOneToManyConnectionBatch(table, "user_id", columns, []interface{}{1, 2}, 2, nil, nil)
+	query, err := PlanOneToManyConnectionBatch(table, "user_id", columns, intBatch(1, 2), 2, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if !strings.Contains(query.SQL, "ROW_NUMBER() OVER") {
 		t.Errorf("expected window function SQL, got: %s", query.SQL)
 	}
-	if !strings.Contains(query.SQL, "__batch_parent_id") {
+	if !strings.Contains(query.SQL, "__pos") {
 		t.Errorf("expected batch parent alias in SQL, got: %s", query.SQL)
 	}
 	if len(query.Args) != 4 {
@@ -673,7 +673,7 @@ func TestPlanOneToManyConnectionBatch_FirstZero(t *testing.T) {
 		{Name: "user_id"},
 	}
 
-	query, err := PlanOneToManyConnectionBatch(table, "user_id", columns, []interface{}{1, 2}, 0, nil, nil)
+	query, err := PlanOneToManyConnectionBatch(table, "user_id", columns, intBatch(1, 2), 0, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

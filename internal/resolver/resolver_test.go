@@ -2788,15 +2788,15 @@ func TestManyToOneResolverBatch(t *testing.T) {
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 			{Name: "username"},
 		},
 	}
 	posts := introspection.Table{
 		Name: "posts",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
-			{Name: "user_id"},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
+			{Name: "user_id", DataType: "int", ColumnType: "int"},
 			{Name: "title"},
 		},
 	}
@@ -2844,14 +2844,14 @@ func TestManyToOneResolverBatch(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, parentRows, 2)
 
-	batchPlan, err := planner.PlanManyToOneBatch(users, nil, []string{"id"}, []planner.ParentTuple{
+	batchPlan, err := planner.PlanManyToOneBatch(users, nil, []string{"id"}, planner.BatchInput{Source: posts, LocalColumns: []string{"user_id"}, Tuples: []planner.ParentTuple{
 		{Values: []interface{}{1}},
 		{Values: []interface{}{2}},
-	})
+	}})
 	require.NoError(t, err)
-	userRows := sqlmock.NewRows([]string{"id", "username", "__batch_parent_id"}).
-		AddRow(1, "alice", 1).
-		AddRow(2, "bob", 2)
+	userRows := sqlmock.NewRows([]string{"id", "username", "__pos"}).
+		AddRow(1, "alice", 0).
+		AddRow(2, "bob", 1)
 	expectQuery(t, mock, batchPlan.SQL, batchPlan.Args, userRows)
 
 	rel := introspection.Relationship{
@@ -2996,15 +2996,15 @@ func TestTryBatchOneToManyConnection_CachesResults(t *testing.T) {
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 			{Name: "username"},
 		},
 	}
 	posts := introspection.Table{
 		Name: "posts",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
-			{Name: "user_id"},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
+			{Name: "user_id", DataType: "int", ColumnType: "int"},
 			{Name: "title"},
 		},
 		Indexes: []introspection.Index{
@@ -3050,12 +3050,12 @@ func TestTryBatchOneToManyConnection_CachesResults(t *testing.T) {
 
 	orderBy := &planner.OrderBy{Columns: []string{"id"}, Directions: []string{"ASC"}}
 	selection := planner.SelectedColumnsForConnection(posts, field, nil, orderBy)
-	batchPlan, err := planner.PlanOneToManyConnectionBatch(posts, rel.RemoteColumns[0], selection, []interface{}{1, 2}, 1, orderBy, nil)
+	batchPlan, err := planner.PlanOneToManyConnectionBatch(posts, rel.RemoteColumns[0], selection, planner.BatchInput{Source: users, LocalColumns: []string{"id"}, Tuples: []planner.ParentTuple{{Values: []any{1}}, {Values: []any{2}}}}, 1, orderBy, nil)
 	require.NoError(t, err)
-	batchRows := sqlmock.NewRows([]string{"id", "user_id", "title", "__batch_parent_id"}).
-		AddRow(101, 1, "first", 1).
-		AddRow(102, 1, "second", 1).
-		AddRow(201, 2, "other", 2)
+	batchRows := sqlmock.NewRows([]string{"id", "user_id", "title", "__pos"}).
+		AddRow(101, 1, "first", 0).
+		AddRow(102, 1, "second", 0).
+		AddRow(201, 2, "other", 1)
 	expectQuery(t, mock, batchPlan.SQL, batchPlan.Args, batchRows)
 
 	args := map[string]interface{}{"first": 1}
@@ -3104,14 +3104,14 @@ func TestTryBatchOneToManyConnection_FirstZero(t *testing.T) {
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 	posts := introspection.Table{
 		Name: "posts",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
-			{Name: "user_id"},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
+			{Name: "user_id", DataType: "int", ColumnType: "int"},
 			{Name: "title"},
 		},
 		Indexes: []introspection.Index{
@@ -3154,11 +3154,11 @@ func TestTryBatchOneToManyConnection_FirstZero(t *testing.T) {
 
 	orderBy := &planner.OrderBy{Columns: []string{"id"}, Directions: []string{"ASC"}}
 	selection := planner.SelectedColumnsForConnection(posts, field, nil, orderBy)
-	batchPlan, err := planner.PlanOneToManyConnectionBatch(posts, rel.RemoteColumns[0], selection, []interface{}{1, 2}, 0, orderBy, nil)
+	batchPlan, err := planner.PlanOneToManyConnectionBatch(posts, rel.RemoteColumns[0], selection, planner.BatchInput{Source: users, LocalColumns: []string{"id"}, Tuples: []planner.ParentTuple{{Values: []any{1}}, {Values: []any{2}}}}, 0, orderBy, nil)
 	require.NoError(t, err)
-	batchRows := sqlmock.NewRows([]string{"id", "__batch_parent_id"}).
-		AddRow(101, 1).
-		AddRow(201, 2)
+	batchRows := sqlmock.NewRows([]string{"id", "__pos"}).
+		AddRow(101, 0).
+		AddRow(201, 1)
 	expectQuery(t, mock, batchPlan.SQL, batchPlan.Args, batchRows)
 
 	result, ok, err := r.tryBatchOneToManyConnection(graphql.ResolveParams{
@@ -3479,15 +3479,15 @@ func TestTryBatchManyToOne_CachesResults(t *testing.T) {
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 			{Name: "username"},
 		},
 	}
 	posts := introspection.Table{
 		Name: "posts",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
-			{Name: "user_id"},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
+			{Name: "user_id", DataType: "int", ColumnType: "int"},
 			{Name: "title"},
 		},
 	}
@@ -3537,14 +3537,14 @@ func TestTryBatchManyToOne_CachesResults(t *testing.T) {
 	require.Len(t, parentRows, 2)
 
 	// Expect the batched many-to-one query to execute once.
-	batchPlan, err := planner.PlanManyToOneBatch(users, nil, []string{"id"}, []planner.ParentTuple{
+	batchPlan, err := planner.PlanManyToOneBatch(users, nil, []string{"id"}, planner.BatchInput{Source: posts, LocalColumns: []string{"user_id"}, Tuples: []planner.ParentTuple{
 		{Values: []interface{}{1}},
 		{Values: []interface{}{2}},
-	})
+	}})
 	require.NoError(t, err)
-	userRows := sqlmock.NewRows([]string{"id", "username", "__batch_parent_id"}).
-		AddRow(1, "alice", 1).
-		AddRow(2, "bob", 2)
+	userRows := sqlmock.NewRows([]string{"id", "username", "__pos"}).
+		AddRow(1, "alice", 0).
+		AddRow(2, "bob", 1)
 	expectQuery(t, mock, batchPlan.SQL, batchPlan.Args, userRows)
 
 	rel := introspection.Relationship{

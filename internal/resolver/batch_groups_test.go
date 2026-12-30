@@ -40,16 +40,16 @@ type relationCase struct {
 	name string
 	// windowArgs is how many arguments follow the parent values.
 	windowArgs int
-	// row is the i-th related row of a parent, as the batch's statement returns it.
+	// row is the i-th related row of a parent, before adding the chunk position.
 	row func(parent, i int) []any
-	// columns are the GraphQL names of the values in row, without the parent's value at the end.
+	// columns are the GraphQL names of the values in row.
 	columns []string
 	resolve func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error)
 }
 
 func relationCases() []relationCase {
-	companies := introspection.Table{Name: "companies", Columns: []introspection.Column{{Name: "id", IsPrimaryKey: true}}}
-	users := introspection.Table{Name: "users", Columns: []introspection.Column{{Name: "id", IsPrimaryKey: true}, {Name: "company_id"}}}
+	companies := introspection.Table{Name: "companies", Columns: []introspection.Column{{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true}}}
+	users := introspection.Table{Name: "users", Columns: []introspection.Column{{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true}, {Name: "company_id", DataType: "int", ColumnType: "int"}}}
 	params := func(ctx context.Context, source map[string]interface{}, name string, first int, selections ...ast.Selection) graphql.ResolveParams {
 		field := &ast.Field{Name: &ast.Name{Value: name}, SelectionSet: &ast.SelectionSet{Selections: selections}}
 		p := graphql.ResolveParams{Source: source, Context: ctx, Info: graphql.ResolveInfo{FieldName: name, FieldASTs: []*ast.Field{field}}}
@@ -65,7 +65,7 @@ func relationCases() []relationCase {
 	return []relationCase{
 		{
 			name: relationOneToMany, windowArgs: 2,
-			row:     func(parent, i int) []any { return []any{parent*10 + i, parent} },
+			row:     func(parent, i int) []any { return []any{parent*10 + i} },
 			columns: []string{"id"},
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
 				rel := introspection.Relationship{IsOneToMany: true, LocalColumns: []string{"id"}, RemoteTable: "users", RemoteColumns: []string{"company_id"}, GraphQLFieldName: "users"}
@@ -74,7 +74,7 @@ func relationCases() []relationCase {
 		},
 		{
 			name: relationManyToMany, windowArgs: 2,
-			row:     func(parent, i int) []any { return []any{parent*10 + i, parent} },
+			row:     func(parent, i int) []any { return []any{parent*10 + i} },
 			columns: []string{"id"},
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
 				rel := introspection.Relationship{
@@ -86,7 +86,7 @@ func relationCases() []relationCase {
 		},
 		{
 			name: relationEdgeList, windowArgs: 2,
-			row:     func(parent, i int) []any { return []any{parent, i, parent} },
+			row:     func(parent, i int) []any { return []any{parent, i} },
 			columns: []string{"companyId", "tagId"},
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
 				rel := introspection.Relationship{
@@ -98,7 +98,7 @@ func relationCases() []relationCase {
 		},
 		{
 			name: relationManyToOne,
-			row:  func(parent, _ int) []any { return []any{parent, parent} },
+			row:  func(parent, _ int) []any { return []any{parent} },
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
 				rel := introspection.Relationship{IsManyToOne: true, LocalColumns: []string{"company_id"}, RemoteTable: "companies", RemoteColumns: []string{"id"}, GraphQLFieldName: "company"}
 				return r.tryBatchManyToOne(params(ctx, source, "company", 0, selectField("id")), users, rel, []interface{}{id})
@@ -111,7 +111,7 @@ func newRelationResolver(executor dbexec.QueryExecutor) *Resolver {
 	pk := func(name string) introspection.Column { return introspection.Column{Name: name, IsPrimaryKey: true} }
 	schema := &introspection.Schema{Tables: []introspection.Table{
 		{Name: "companies", Columns: []introspection.Column{pk("id")}},
-		{Name: "users", Columns: []introspection.Column{pk("id"), {Name: "company_id"}}},
+		{Name: "users", Columns: []introspection.Column{pk("id"), {Name: "company_id", DataType: "int", ColumnType: "int"}}},
 		{Name: "tags", Columns: []introspection.Column{pk("id")}},
 		{Name: "company_tags", Columns: []introspection.Column{pk("company_id"), pk("tag_id")}},
 	}}
@@ -122,7 +122,7 @@ func newRelationResolver(executor dbexec.QueryExecutor) *Resolver {
 func (tc relationCase) wantRows(parent, count int) [][]any {
 	rows := make([][]any, count)
 	for i := range rows {
-		rows[i] = tc.row(parent, i+1)[:len(tc.columns)]
+		rows[i] = tc.row(parent, i+1)
 	}
 	return rows
 }
@@ -155,9 +155,10 @@ func startRequest(t *testing.T, count int) (context.Context, *batchState, []map[
 func answerWith(tc relationCase, rowsPerParent int) func(int, string, []any) ([][]any, error) {
 	return func(_ int, _ string, args []any) ([][]any, error) {
 		var rows [][]any
-		for _, parent := range args[:len(args)-tc.windowArgs] {
+		for pos, parent := range args[:len(args)-tc.windowArgs] {
 			for i := 1; i <= rowsPerParent; i++ {
-				rows = append(rows, tc.row(parent.(int), i))
+				row := tc.row(parent.(int), i)
+				rows = append(rows, append(row, int64(pos)))
 			}
 		}
 		return rows, nil
@@ -302,33 +303,27 @@ func TestCancelledBatchRunsNothingMore(t *testing.T) {
 	}
 }
 
-// A database can match keys that differ as text, such as when it ignores case. The batch can't tell which parent those
-// rows belong to, so they never join a group and nothing is fetched for them.
-func TestBatchKeepsRowsForNoParentOutOfGroups(t *testing.T) {
+// An invalid position must never seed a group or leave partial results.
+func TestInvalidPositionFailsBatchWithoutSeedingGroups(t *testing.T) {
 	for _, tc := range relationCases() {
-		if tc.name == relationManyToOne {
-			continue // its rows don't form a group
-		}
 		t.Run(tc.name, func(t *testing.T) {
 			works := answerWith(tc, 1)
 			executor := &answeringExecutor{answer: func(statement int, sql string, args []any) ([][]any, error) {
 				rows, err := works(statement, sql, args)
-				return append(rows, tc.row(999, 1)), err
+				return append(rows, append(tc.row(999, 1), int64(999))), err
 			}}
 			r := newRelationResolver(executor)
 			ctx, state, parents := startRequest(t, 2)
 			result, ok, err := tc.resolve(r, ctx, parents[0], 1)
 			require.True(t, ok)
-			if tc.name != relationOneToMany {
-				require.Error(t, err, "these types report the row instead of leaving it out")
-				return
-			}
-			require.NoError(t, err)
-			nodes := result["nodes"].([]map[string]interface{})
-			require.Equal(t, tc.wantRows(1, 1), rowValues(nodes, tc.columns))
-
-			group := state.getParentRows(nodes[0][batchParentKeyField].(string))
-			assert.Equal(t, append(tc.wantRows(1, 1), tc.wantRows(2, 1)...), rowValues(group, tc.columns))
+			require.ErrorContains(t, err, "invalid batch position")
+			require.Nil(t, result)
+			assert.Empty(t, state.connectionRows)
+			assert.Empty(t, state.childRows)
+			assert.Len(t, state.parentRows, 1)
+			_, _, again := tc.resolve(r, ctx, parents[1], 2)
+			require.ErrorIs(t, again, err)
+			assert.Equal(t, 1, executor.calls)
 		})
 	}
 }
@@ -414,12 +409,12 @@ func TestBatchKeyTellsBatchesApart(t *testing.T) {
 
 // Each field that a failed batch was for reports the error with its own path.
 func TestFailedBatchErrorPaths(t *testing.T) {
-	saved := batchMaxInClause
-	batchMaxInClause = 1
-	t.Cleanup(func() { batchMaxInClause = saved })
+	saved := batchChunkSize
+	batchChunkSize = 1
+	t.Cleanup(func() { batchChunkSize = saved })
 
-	users := introspection.Table{Name: "users", Columns: []introspection.Column{{Name: "id", DataType: "int", IsPrimaryKey: true}, {Name: "name", DataType: "varchar"}}}
-	posts := introspection.Table{Name: "posts", Columns: []introspection.Column{{Name: "id", DataType: "int", IsPrimaryKey: true}, {Name: "editor_id", DataType: "int", IsNullable: true}}}
+	users := introspection.Table{Name: "users", Columns: []introspection.Column{{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true}, {Name: "name", DataType: "varchar"}}}
+	posts := introspection.Table{Name: "posts", Columns: []introspection.Column{{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true}, {Name: "editor_id", DataType: "int", ColumnType: "int", IsNullable: true}}}
 	posts.Relationships = []introspection.Relationship{{IsManyToOne: true, LocalColumns: []string{"editor_id"}, RemoteTable: "users", RemoteColumns: []string{"id"}, GraphQLFieldName: "editor"}}
 	renamePrimaryKeyID(&users)
 	renamePrimaryKeyID(&posts)
@@ -432,7 +427,7 @@ func TestFailedBatchErrorPaths(t *testing.T) {
 		if args[0] == 13 {
 			return nil, errors.New("connection lost")
 		}
-		return [][]any{{args[0], "name", args[0]}}, nil
+		return [][]any{{args[0], "name", 0}}, nil
 	}
 	r := NewResolver(executor, &introspection.Schema{Tables: []introspection.Table{users, posts}}, 0, schemafilter.Config{}, naming.DefaultConfig())
 	schema, err := r.BuildGraphQLSchema()
@@ -445,4 +440,19 @@ func TestFailedBatchErrorPaths(t *testing.T) {
 		assert.Equal(t, []interface{}{"posts", "nodes", i, "editor"}, resultErr.Path)
 	}
 	assert.Equal(t, 4, executor.calls)
+}
+
+func TestBatchMetadataErrorBeforeLookup(t *testing.T) {
+	schema := simpleAsOfSchema()
+	schema.Tables[0].Columns[0].ColumnType = "int(999) private_detail"
+	executor := &fakeExecutor{responses: [][][]any{{{11}, {12}}}}
+	r := NewResolver(executor, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
+	gql, err := r.BuildGraphQLSchema()
+	require.NoError(t, err)
+	result := graphql.Do(graphql.Params{Schema: gql, RequestString: "{ users { nodes { databaseId posts { nodes { databaseId } } } } }", Context: NewBatchingContext(context.Background())})
+	require.NotEmpty(t, result.Errors)
+	for _, e := range result.Errors {
+		assert.Equal(t, "invalid relationship key metadata", e.Message)
+	}
+	assert.Equal(t, 1, executor.calls, "only the root query should run")
 }

@@ -161,6 +161,7 @@ func TestAsOfNamespaceQuery(t *testing.T) {
 
 	fixture := setupAsOfHistoricalFixtureWithNamespace(t, asOfNamespacePort, "blog")
 	const selection = `{
+		users(first: 2) { nodes { databaseId posts(where: { databaseId: { eq: 1001 } }) { nodes { title } } } }
 		user_by_databaseId(databaseId: 1) { posts(where: { databaseId: { eq: 1001 } }) { totalCount nodes { title } } }
 		posts(where: { databaseId: { eq: 1001 } }) { totalCount aggregate { count max { title } } nodes { title user { databaseId } } }
 	}`
@@ -171,6 +172,17 @@ func TestAsOfNamespaceQuery(t *testing.T) {
 
 	for alias, count := range map[string]int{"current": 0, "past": 1} {
 		blog := requireMapField(t, result.Data, alias)
+		// A list of parents exercises the batched window at each snapshot.
+		users := requireCollectionNodes(t, blog, "users")
+		require.Len(t, users, 2)
+		first := asMap(t, users[0])
+		require.EqualValues(t, asOfTemporalUserID, first["databaseId"])
+		nested := requireCollectionNodes(t, first, "posts")
+		require.Len(t, nested, count, alias)
+		require.Empty(t, requireCollectionNodes(t, asMap(t, users[1]), "posts"), alias)
+		if count > 0 {
+			assert.Equal(t, asOfTemporalPostTitle, asMap(t, nested[0])["title"])
+		}
 		posts := requireMapField(t, blog, "posts")
 		userPosts := requireMapField(t, requireMapField(t, blog, "user_by_databaseId"), "posts")
 		assert.EqualValues(t, count, posts["totalCount"], alias)

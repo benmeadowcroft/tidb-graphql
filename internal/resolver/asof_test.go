@@ -274,7 +274,7 @@ func simpleAsOfSchema() *introspection.Schema {
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 		Relationships: []introspection.Relationship{
 			{
@@ -289,7 +289,7 @@ func simpleAsOfSchema() *introspection.Schema {
 	posts := introspection.Table{
 		Name: "posts",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 			{Name: "user_id"},
 		},
 	}
@@ -329,14 +329,14 @@ func (e *snapshotRoutingExecutor) QueryContext(ctx context.Context, _ string, _ 
 		case 1:
 			return &fakeRows{rows: [][]any{{1}}}, nil
 		case 2:
-			return &fakeRows{rows: [][]any{{101, 1}}}, nil
+			return &fakeRows{rows: [][]any{{101, 0}}}, nil
 		}
 	case "snapshot":
 		switch e.snapshotQueries[key] {
 		case 1:
 			return &fakeRows{rows: [][]any{{1}}}, nil
 		case 2:
-			return &fakeRows{rows: [][]any{{202, 1}}}, nil
+			return &fakeRows{rows: [][]any{{202, 0}}}, nil
 		}
 	}
 

@@ -13,26 +13,9 @@ import (
 // ErrNoPrimaryKey indicates a required primary key is missing for a batch plan.
 var ErrNoPrimaryKey = errors.New("no primary key")
 
-// BatchParentAlias is the column alias used to return parent keys in batch queries.
-const BatchParentAlias = "__batch_parent_id"
-
-const batchParentAliasPrefix = "__batch_parent_"
-
 // ParentTuple represents an ordered composite parent key used in batch plans.
 type ParentTuple struct {
 	Values []interface{}
-}
-
-// BatchParentAliases returns the extra scan aliases emitted by batch SQL.
-func BatchParentAliases(columnCount int) []string {
-	if columnCount <= 1 {
-		return []string{BatchParentAlias}
-	}
-	aliases := make([]string, columnCount)
-	for i := 0; i < columnCount; i++ {
-		aliases[i] = batchParentAliasPrefix + fmt.Sprint(i)
-	}
-	return aliases
 }
 
 // SQLQuery represents a planned SQL statement with bound args.

@@ -525,7 +525,7 @@ func BuildManyToManyAggregateBaseSQL(
 		return SQLQuery{}, fmt.Errorf("many-to-many aggregate local key filter is empty")
 	}
 
-	builder := sq.Select("*").
+	builder := sq.Select(quotedTarget + ".*").
 		From(quotedTarget).
 		Join(fmt.Sprintf("%s ON %s", quotedJunction, strings.Join(joinPredicates, " AND "))).
 		Where(sq.Expr(whereSQL, whereArgs...))
@@ -685,7 +685,7 @@ func PlanOneToManyConnectionBatch(
 	relatedTable introspection.Table,
 	remoteColumn string,
 	columns []introspection.Column,
-	parentValues []interface{},
+	input BatchInput,
 	first int,
 	orderBy *OrderBy,
 	whereClause *WhereClause,
@@ -694,7 +694,7 @@ func PlanOneToManyConnectionBatch(
 		relatedTable,
 		columns,
 		remoteColumn,
-		parentValues,
+		input,
 		first+1,
 		0,
 		orderBy,
@@ -711,7 +711,7 @@ func PlanManyToManyConnectionBatch(
 	junctionRemoteFKColumns []string,
 	targetPKColumns []string,
 	columns []introspection.Column,
-	parentValues []ParentTuple,
+	input BatchInput,
 	first int,
 	orderBy *OrderBy,
 	whereClause *WhereClause,
@@ -723,7 +723,7 @@ func PlanManyToManyConnectionBatch(
 		junctionRemoteFKColumns,
 		targetPKColumns,
 		columns,
-		parentValues,
+		input,
 		first+1,
 		0,
 		orderBy,
@@ -737,7 +737,7 @@ func PlanEdgeListConnectionBatch(
 	junctionTable introspection.Table,
 	junctionLocalFKColumns []string,
 	columns []introspection.Column,
-	parentValues []ParentTuple,
+	input BatchInput,
 	first int,
 	orderBy *OrderBy,
 	whereClause *WhereClause,
@@ -746,7 +746,7 @@ func PlanEdgeListConnectionBatch(
 		junctionTable,
 		junctionLocalFKColumns,
 		columns,
-		parentValues,
+		input,
 		first+1,
 		0,
 		orderBy,

@@ -93,26 +93,6 @@ func hasConnectionCursorArg(args map[string]interface{}, key string) bool {
 	return true
 }
 
-func uniqueParentValues(rows []map[string]interface{}, key string) []interface{} {
-	seen := make(map[string]struct{})
-	values := make([]interface{}, 0, len(rows))
-
-	for _, row := range rows {
-		raw := row[key]
-		if raw == nil {
-			continue
-		}
-		normalized := fmt.Sprint(raw)
-		if _, ok := seen[normalized]; ok {
-			continue
-		}
-		seen[normalized] = struct{}{}
-		values = append(values, raw)
-	}
-
-	return values
-}
-
 func uniqueParentTuples(rows []map[string]interface{}, keys []string) []planner.ParentTuple {
 	if len(keys) == 0 {
 		return nil
@@ -152,52 +132,40 @@ func groupByField(rows []map[string]interface{}, fieldName string) map[string][]
 	return grouped
 }
 
-func groupByAlias(rows []map[string]interface{}, alias string) map[string][]map[string]interface{} {
-	grouped := make(map[string][]map[string]interface{})
-	for _, row := range rows {
-		key := fmt.Sprint(row[alias])
-		delete(row, alias)
-		grouped[key] = append(grouped[key], row)
-	}
-	return grouped
-}
+// scanRowsWithExtras assigns the last column by ordinal. This private key
+// cannot be a GraphQL field, regardless of the SQL alias chosen by the planner.
+const positionField = "\x00batchPosition"
 
-func groupByAliases(rows []map[string]interface{}, aliases []string) map[string][]map[string]interface{} {
-	grouped := make(map[string][]map[string]interface{})
+func groupByPosition(rows []map[string]any, chunk []planner.ParentTuple) (map[string][]map[string]any, error) {
+	grouped := make(map[string][]map[string]any)
+	keys := make([]string, len(chunk))
+	for i, tuple := range chunk {
+		keys[i] = tupleKeyFromValues(tuple.Values)
+	}
 	for _, row := range rows {
-		values := make([]interface{}, len(aliases))
-		for i, alias := range aliases {
-			values[i] = row[alias]
-			delete(row, alias)
+		var pos int64
+		switch v := row[positionField].(type) {
+		case int64:
+			pos = v
+		case int:
+			pos = int64(v)
+		default:
+			return nil, fmt.Errorf("invalid batch position")
 		}
-		key := tupleKeyFromValues(values)
+		if pos < 0 || pos >= int64(len(keys)) {
+			return nil, fmt.Errorf("invalid batch position")
+		}
+		delete(row, positionField)
+		key := keys[pos]
 		grouped[key] = append(grouped[key], row)
 	}
-	return grouped
+	return grouped, nil
 }
 
 func mergeGrouped(target, src map[string][]map[string]interface{}) {
 	for key, rows := range src {
 		target[key] = append(target[key], rows...)
 	}
-}
-
-func chunkValues(values []interface{}, max int) [][]interface{} {
-	if len(values) == 0 {
-		return nil
-	}
-	if max <= 0 || len(values) <= max {
-		return [][]interface{}{values}
-	}
-	chunks := make([][]interface{}, 0, (len(values)+max-1)/max)
-	for start := 0; start < len(values); start += max {
-		end := start + max
-		if end > len(values) {
-			end = len(values)
-		}
-		chunks = append(chunks, values[start:end])
-	}
-	return chunks
 }
 
 func chunkParentTuples(values []planner.ParentTuple, max int) [][]planner.ParentTuple {
@@ -246,7 +214,7 @@ func tupleKeyFromValues(values []interface{}) string {
 
 const batchParentKeyField = "__batch_parent_key"
 
-var batchMaxInClause = 1000
+var batchChunkSize = 1000
 
 const (
 	relationOneToMany  = "one_to_many"

@@ -55,6 +55,8 @@ Role discovery attempts `mysql.role_edges` and falls back to `information_schema
 When DB role auth is enabled, role-specific GraphQL schemas are built for selected roles
 based on include/exclude filters. Unknown role schemas are rejected (fail-closed).
 
+From version 0.14, the server doesn't start if its database user has privileges of its own on the configured databases. See [Create a database user for roles](../how-to/db-user-for-roles.md).
+
 Claim rules:
 - The claim value must be a string.
 - Missing or invalid roles are rejected (fail-closed).

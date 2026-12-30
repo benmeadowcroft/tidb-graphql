@@ -17,10 +17,11 @@ The server no longer starts with some settings that weren't secure. It logs what
 | `verify-ca`, and `database.tls.server_name` | The name was ignored, and is now the one that the certificate must have. Check it, or remove it |
 | `database.tls.ca_file_env` names a variable that isn't set, and `ca_file` isn't set | Set the variable, or remove `ca_file_env` to use the system's CAs |
 | `allowFallbackToPlaintext=true` in the DSN, without `tls=preferred` | Remove it, or use `tls=preferred` |
+| `db_role_enabled` is `true`, and the database user has grants of its own on a configured database, or `SHOW DATABASES` | Grant them to the [roles](db-user-for-roles.md) that need them, and revoke them from the user. A grant on one table counts too |
 
 See [TLS/SSL configuration](../reference/configuration.md#tlsssl-configuration) for the modes.
 
-With OIDC on, and a TLS mode that is set in one place, nothing else changes here.
+With OIDC on, a TLS mode that is set in one place, and a database user that only has roles if you use them, nothing else changes here.
 
 Two other changes can affect clients:
 

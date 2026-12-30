@@ -245,6 +245,15 @@ func setupTestRoles(t *testing.T, testDB *tidbcloud.RoleTestDB) roleTestRoles {
 	}
 	roles.all = []string{roles.admin, roles.analyst, roles.viewer}
 
+	t.Cleanup(func() {
+		for _, role := range append(roles.all, roles.introspection) {
+			_, err := testDB.AdminDB.Exec(fmt.Sprintf("DROP ROLE IF EXISTS `%s`", role))
+			if err != nil {
+				t.Logf("Warning: failed to drop role %s: %v", role, err)
+			}
+		}
+	})
+
 	createRole := func(role string) {
 		_, err := testDB.AdminDB.Exec(fmt.Sprintf("CREATE ROLE `%s`", role))
 		require.NoError(t, err)
@@ -292,15 +301,6 @@ func setupTestRoles(t *testing.T, testDB *tidbcloud.RoleTestDB) roleTestRoles {
 	stmt := fmt.Sprintf("GRANT `%s` TO %s", roles.introspection, runtimeUser)
 	_, err = testDB.AdminDB.Exec(stmt)
 	require.NoError(t, err)
-
-	t.Cleanup(func() {
-		for _, role := range append(roles.all, roles.introspection) {
-			_, err := testDB.AdminDB.Exec(fmt.Sprintf("DROP ROLE IF EXISTS `%s`", role))
-			if err != nil {
-				t.Logf("Warning: failed to drop role %s: %v", role, err)
-			}
-		}
-	})
 
 	return roles
 }

@@ -3,9 +3,13 @@ package introspection
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
+
+	"tidb-graphql/internal/dbexec"
 )
 
 // DiscoverRoles returns roles granted to the current database user.
@@ -89,88 +93,60 @@ func discoverFromRoleEdges(ctx context.Context, db *sql.DB) ([]string, error) {
 	return roles, nil
 }
 
-// PrivilegeValidationResult contains the results of privilege validation.
-type PrivilegeValidationResult struct {
-	Valid              bool     // Whether privileges are suitable for role-based authorization
-	HasBroadPrivileges bool     // Whether user has overly broad privileges (SELECT on *.* or database.*)
-	BroadPrivileges    []string // List of problematic privilege grants
-	Warnings           []string // Non-fatal warnings
-}
-
-// ValidateRoleBasedAuthPrivileges checks whether the database user's privileges are compatible
-// with role-based authorization. For SET ROLE to effectively restrict access, the user should
-// NOT have direct SELECT privileges on any of the target databases - only the ability to assume roles.
+// OwnPrivileges returns which of databases the user has a privilege on without any role, and if there are any, the user's
+// own grants. A role can't take these privileges away.
 //
-// targetDatabases is the list of SQL TABLE_SCHEMA names to validate against. In single-database
-// mode this is a one-element slice; in multi-database mode it contains all configured databases.
-//
-// Returns an error only if the privilege check itself fails, not if privileges are too broad.
-func ValidateRoleBasedAuthPrivileges(ctx context.Context, db *sql.DB, targetDatabases []string) (*PrivilegeValidationResult, error) {
-	rows, err := db.QueryContext(ctx, "SHOW GRANTS FOR CURRENT_USER()")
+// SHOW DATABASES lists a database if any grant applies to it, also one on a table or a column. That leaves to TiDB how
+// grants match, and shows grants that SHOW GRANTS doesn't, such as those of another account with the same name.
+func OwnPrivileges(ctx context.Context, db *sql.DB, databases []string) (found, grants []string, err error) {
+	conn, err := db.Conn(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query user privileges: %w", err)
+		return nil, nil, fmt.Errorf("failed to acquire connection: %w", err)
 	}
-	defer rows.Close()
-
-	result := &PrivilegeValidationResult{
-		Valid: true,
-	}
-
-	for rows.Next() {
-		var grant string
-		if err := rows.Scan(&grant); err != nil {
-			return nil, fmt.Errorf("failed to scan grant: %w", err)
-		}
-
-		// Check for SELECT privilege on *.* (all databases)
-		if containsSelectPrivilege(grant) && strings.Contains(grant, "ON *.*") {
-			result.Valid = false
-			result.HasBroadPrivileges = true
-			result.BroadPrivileges = append(result.BroadPrivileges, grant)
-			continue
-		}
-
-		// Check for ALL PRIVILEGES on *.* which includes SELECT
-		if strings.Contains(strings.ToUpper(grant), "ALL PRIVILEGES") && strings.Contains(grant, "ON *.*") {
-			result.Valid = false
-			result.HasBroadPrivileges = true
-			result.BroadPrivileges = append(result.BroadPrivileges, grant)
-			continue
-		}
-
-		// Check for SELECT privilege on any of the target databases (all tables in that DB)
-		for _, db := range targetDatabases {
-			dbPattern := fmt.Sprintf("ON `%s`.*", db)
-			if containsSelectPrivilege(grant) && strings.Contains(grant, dbPattern) {
-				result.Valid = false
-				result.HasBroadPrivileges = true
-				result.BroadPrivileges = append(result.BroadPrivileges, grant)
-				break
-			}
-			// Check for ALL PRIVILEGES on a specific target database
-			if strings.Contains(strings.ToUpper(grant), "ALL PRIVILEGES") && strings.Contains(grant, dbPattern) {
-				result.Valid = false
-				result.HasBroadPrivileges = true
-				result.BroadPrivileges = append(result.BroadPrivileges, grant)
-				break
-			}
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating grants: %w", err)
-	}
-
-	return result, nil
+	found, grants, err = ownPrivileges(ctx, conn, databases)
+	// Its roles are changed, so nothing else may use it. This isn't deferred, because it could wait forever after a panic in
+	// the driver. The pool doesn't get the connection back then either.
+	return found, grants, errors.Join(err, dbexec.DiscardConn(conn))
 }
 
-// containsSelectPrivilege checks if a GRANT statement includes SELECT privilege.
-func containsSelectPrivilege(grant string) bool {
-	upper := strings.ToUpper(grant)
-	// Look for SELECT as a word boundary (not part of another privilege name)
-	// GRANT SELECT, ... or GRANT ... SELECT ... ON
-	return strings.Contains(upper, "SELECT,") ||
-		strings.Contains(upper, "SELECT ") ||
-		strings.Contains(upper, " SELECT,") ||
-		strings.HasPrefix(upper, "GRANT SELECT")
+func ownPrivileges(ctx context.Context, conn *sql.Conn, databases []string) (found, grants []string, err error) {
+	if _, err := conn.ExecContext(ctx, "SET ROLE NONE"); err != nil {
+		return nil, nil, fmt.Errorf("failed to clear roles: %w", err)
+	}
+	visible, err := queryStrings(ctx, conn, "SHOW DATABASES")
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list databases: %w", err)
+	}
+	// TiDB compares names in lower case. strings.EqualFold differs for a few letters, such as İ.
+	for i := range visible {
+		visible[i] = strings.ToLower(visible[i])
+	}
+	for _, name := range databases {
+		if slices.Contains(visible, strings.ToLower(name)) {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return nil, nil, nil
+	}
+	if grants, err = queryStrings(ctx, conn, "SHOW GRANTS FOR CURRENT_USER()"); err != nil {
+		return nil, nil, fmt.Errorf("failed to list grants: %w", err)
+	}
+	return found, grants, nil
+}
+
+func queryStrings(ctx context.Context, conn *sql.Conn, query string) (values []string, err error) {
+	rows, err := conn.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, rows.Err()
 }

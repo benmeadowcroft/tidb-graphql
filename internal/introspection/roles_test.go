@@ -3,9 +3,13 @@ package introspection
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDiscoverRoles(t *testing.T) {
@@ -177,201 +181,6 @@ func TestDiscoverFromRoleEdges(t *testing.T) {
 	}
 }
 
-func TestValidateRoleBasedAuthPrivileges(t *testing.T) {
-	tests := []struct {
-		name           string
-		targetDatabase string
-		grants         []string
-		expectValid    bool
-		expectBroad    bool
-	}{
-		{
-			name:           "no broad privileges - role only",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT USAGE ON *.* TO 'testuser'@'%'",
-				"GRANT `app_viewer`@`%` TO 'testuser'@'%'",
-			},
-			expectValid: true,
-			expectBroad: false,
-		},
-		{
-			name:           "SELECT on all databases",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT SELECT ON *.* TO 'testuser'@'%'",
-			},
-			expectValid: false,
-			expectBroad: true,
-		},
-		{
-			name:           "SELECT on target database",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT SELECT ON `mydb`.* TO 'testuser'@'%'",
-			},
-			expectValid: false,
-			expectBroad: true,
-		},
-		{
-			name:           "SELECT on different database is OK",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT SELECT ON `otherdb`.* TO 'testuser'@'%'",
-			},
-			expectValid: true,
-			expectBroad: false,
-		},
-		{
-			name:           "ALL PRIVILEGES on all databases",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT ALL PRIVILEGES ON *.* TO 'testuser'@'%'",
-			},
-			expectValid: false,
-			expectBroad: true,
-		},
-		{
-			name:           "multiple privileges including SELECT on all",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT SELECT,INSERT,UPDATE,DELETE ON *.* TO 'testuser'@'%'",
-			},
-			expectValid: false,
-			expectBroad: true,
-		},
-		{
-			name:           "INSERT only on all is OK",
-			targetDatabase: "mydb",
-			grants: []string{
-				"GRANT INSERT,UPDATE ON *.* TO 'testuser'@'%'",
-			},
-			expectValid: true,
-			expectBroad: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			db, mock, err := sqlmock.New()
-			if err != nil {
-				t.Fatalf("failed to create mock db: %v", err)
-			}
-			defer db.Close()
-
-			rows := sqlmock.NewRows([]string{"grant"})
-			for _, grant := range tt.grants {
-				rows.AddRow(grant)
-			}
-			mock.ExpectQuery("SHOW GRANTS FOR CURRENT_USER").WillReturnRows(rows)
-
-			result, err := ValidateRoleBasedAuthPrivileges(context.Background(), db, []string{tt.targetDatabase})
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-
-			if result.Valid != tt.expectValid {
-				t.Errorf("expected Valid=%v, got %v", tt.expectValid, result.Valid)
-			}
-
-			if result.HasBroadPrivileges != tt.expectBroad {
-				t.Errorf("expected HasBroadPrivileges=%v, got %v", tt.expectBroad, result.HasBroadPrivileges)
-			}
-
-			if err := mock.ExpectationsWereMet(); err != nil {
-				t.Errorf("unfulfilled expectations: %v", err)
-			}
-		})
-	}
-}
-
-func TestValidateRoleBasedAuthPrivileges_MultiDB(t *testing.T) {
-	tests := []struct {
-		name            string
-		targetDatabases []string
-		grants          []string
-		expectValid     bool
-	}{
-		{
-			name:            "no SELECT on any configured db - valid",
-			targetDatabases: []string{"shop", "analytics"},
-			grants: []string{
-				"GRANT USAGE ON *.* TO 'testuser'@'%'",
-				"GRANT `app_viewer`@`%` TO 'testuser'@'%'",
-			},
-			expectValid: true,
-		},
-		{
-			name:            "SELECT on second configured db - invalid",
-			targetDatabases: []string{"shop", "analytics"},
-			grants: []string{
-				"GRANT SELECT ON `analytics`.* TO 'testuser'@'%'",
-			},
-			expectValid: false,
-		},
-		{
-			name:            "SELECT on unconfigured db - valid",
-			targetDatabases: []string{"shop", "analytics"},
-			grants: []string{
-				"GRANT SELECT ON `other`.* TO 'testuser'@'%'",
-			},
-			expectValid: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			db, mock, err := sqlmock.New()
-			if err != nil {
-				t.Fatalf("failed to create mock db: %v", err)
-			}
-			defer db.Close()
-
-			rows := sqlmock.NewRows([]string{"grant"})
-			for _, grant := range tt.grants {
-				rows.AddRow(grant)
-			}
-			mock.ExpectQuery("SHOW GRANTS FOR CURRENT_USER").WillReturnRows(rows)
-
-			result, err := ValidateRoleBasedAuthPrivileges(context.Background(), db, tt.targetDatabases)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if result.Valid != tt.expectValid {
-				t.Errorf("expected Valid=%v, got %v (broad=%v, grants=%v)",
-					tt.expectValid, result.Valid, result.BroadPrivileges, tt.grants)
-			}
-			if err := mock.ExpectationsWereMet(); err != nil {
-				t.Errorf("unfulfilled expectations: %v", err)
-			}
-		})
-	}
-}
-
-func TestContainsSelectPrivilege(t *testing.T) {
-	tests := []struct {
-		grant    string
-		expected bool
-	}{
-		{"GRANT SELECT ON *.* TO 'user'@'%'", true},
-		{"GRANT SELECT, INSERT ON *.* TO 'user'@'%'", true},
-		{"GRANT INSERT,SELECT,UPDATE ON *.* TO 'user'@'%'", true},
-		{"GRANT INSERT ON *.* TO 'user'@'%'", false},
-		{"GRANT UPDATE,DELETE ON *.* TO 'user'@'%'", false},
-		{"GRANT USAGE ON *.* TO 'user'@'%'", false},
-		{"GRANT `role`@`%` TO 'user'@'%'", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.grant, func(t *testing.T) {
-			result := containsSelectPrivilege(tt.grant)
-			if result != tt.expected {
-				t.Errorf("containsSelectPrivilege(%q) = %v, want %v", tt.grant, result, tt.expected)
-			}
-		})
-	}
-}
-
 func TestDiscoverFromInformationSchema(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -450,4 +259,110 @@ func TestDiscoverFromInformationSchema(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOwnPrivileges(t *testing.T) {
+	failed := errors.New("failed")
+	databases := func(names ...string) *sqlmock.Rows {
+		rows := sqlmock.NewRows([]string{"Database"})
+		for _, name := range names {
+			rows.AddRow(name)
+		}
+		return rows
+	}
+	grants := sqlmock.NewRows([]string{"Grants"}).AddRow("GRANT USAGE ON *.* TO 'u'@'%'").AddRow("GRANT SELECT ON `shop`.`t` TO 'u'@'%'")
+	for name, tt := range map[string]struct {
+		expect func(sqlmock.Sqlmock)
+		found  []string
+		err    string
+	}{
+		"roles only": {expect: func(m sqlmock.Sqlmock) {
+			m.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+			m.ExpectQuery("SHOW DATABASES").WillReturnRows(databases("INFORMATION_SCHEMA", "mysql", "shopping"))
+		}},
+		"own privileges": {found: []string{"Shop", "café", "i"}, expect: func(m sqlmock.Sqlmock) {
+			m.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+			m.ExpectQuery("SHOW DATABASES").WillReturnRows(databases("CAFÉ", "INFORMATION_SCHEMA", "shop", "İ"))
+			m.ExpectQuery("SHOW GRANTS FOR CURRENT_USER()").WillReturnRows(grants)
+		}},
+		"roles can't be cleared": {err: "failed to clear roles", expect: func(m sqlmock.Sqlmock) {
+			m.ExpectExec("SET ROLE NONE").WillReturnError(failed)
+		}},
+		"no list": {err: "failed to list databases", expect: func(m sqlmock.Sqlmock) {
+			m.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+			m.ExpectQuery("SHOW DATABASES").WillReturnError(failed)
+		}},
+		"list ends early": {err: "failed to list databases", expect: func(m sqlmock.Sqlmock) {
+			m.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+			m.ExpectQuery("SHOW DATABASES").WillReturnRows(databases("INFORMATION_SCHEMA", "mysql").RowError(1, failed))
+		}},
+		"no grants": {err: "failed to list grants", expect: func(m sqlmock.Sqlmock) {
+			m.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+			m.ExpectQuery("SHOW DATABASES").WillReturnRows(databases("shop"))
+			m.ExpectQuery("SHOW GRANTS FOR CURRENT_USER()").WillReturnError(failed)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+			require.NoError(t, err)
+			defer db.Close()
+			tt.expect(mock)
+			mock.ExpectClose() // The connection isn't used again.
+
+			found, grants, err := OwnPrivileges(context.Background(), db, []string{"Shop", "other", "café", "i"})
+			if tt.err != "" {
+				require.ErrorIs(t, err, failed)
+				require.ErrorContains(t, err, tt.err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.found, found)
+			assert.Equal(t, len(tt.found) > 0, len(grants) == 2)
+			assert.Zero(t, db.Stats().OpenConnections)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// A panic is passed on, and the connection stays out of the pool.
+func TestOwnPrivilegesPanic(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
+		if actual == "SHOW DATABASES" {
+			panic("driver")
+		}
+		return nil
+	})))
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SHOW DATABASES")
+
+	recovered := make(chan any, 1)
+	go func() {
+		defer func() { recovered <- recover() }()
+		_, _, _ = OwnPrivileges(context.Background(), db, []string{"shop"})
+	}()
+	select {
+	case got := <-recovered:
+		assert.Equal(t, "driver", got)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check waits forever")
+	}
+	assert.Zero(t, db.Stats().Idle)
+}
+
+func TestOwnPrivilegesTimeout(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	defer db.Close()
+	mock.ExpectExec("SET ROLE NONE").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SHOW DATABASES").WillDelayFor(time.Minute).WillReturnRows(sqlmock.NewRows([]string{"Database"}))
+	mock.ExpectClose()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, _, err = OwnPrivileges(ctx, db, []string{"shop"})
+	require.ErrorContains(t, err, "failed to list databases")
+	assert.Zero(t, db.Stats().OpenConnections)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

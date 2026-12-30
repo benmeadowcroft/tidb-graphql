@@ -14,23 +14,23 @@ import (
 )
 
 func TestTryBatchManyToManyConnection_Chunking(t *testing.T) {
-	parentCount := batchMaxInClause + 1
+	parentCount := batchChunkSize + 1
 
 	executor := &fakeExecutor{responses: [][][]any{
-		{{11, 1}},
-		{{11001, parentCount}},
+		{{11, 0}},
+		{{11001, 0}},
 	}}
 
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 	tags := introspection.Table{
 		Name: "tags",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 
@@ -88,22 +88,22 @@ func TestTryBatchManyToManyConnection_Chunking(t *testing.T) {
 
 	assert.Equal(t, 2, executor.calls)
 	require.Len(t, executor.args, 2)
-	assert.Len(t, executor.args[0], batchMaxInClause+2)
+	assert.Len(t, executor.args[0], batchChunkSize+2)
 	assert.Len(t, executor.args[1], 3)
 }
 
 func TestTryBatchEdgeListConnection_Chunking(t *testing.T) {
-	parentCount := batchMaxInClause + 1
+	parentCount := batchChunkSize + 1
 
 	executor := &fakeExecutor{responses: [][][]any{
-		{{1, 101, 1}},
-		{{parentCount, 999, parentCount}},
+		{{1, 101, 0}},
+		{{parentCount, 999, 0}},
 	}}
 
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 	junction := introspection.Table{
@@ -167,6 +167,6 @@ func TestTryBatchEdgeListConnection_Chunking(t *testing.T) {
 
 	assert.Equal(t, 2, executor.calls)
 	require.Len(t, executor.args, 2)
-	assert.Len(t, executor.args[0], batchMaxInClause+2)
+	assert.Len(t, executor.args[0], batchChunkSize+2)
 	assert.Len(t, executor.args[1], 3)
 }

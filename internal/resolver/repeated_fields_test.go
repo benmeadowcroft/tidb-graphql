@@ -67,7 +67,7 @@ func (db *onesDB) QueryContext(ctx context.Context, statement string, args ...an
 	if db.failReads {
 		return nil, fmt.Errorf("read failed")
 	}
-	return &onesRow{rows: max(db.rows, 1)}, nil
+	return &onesRow{rows: max(db.rows, 1), batch: strings.Contains(statement, "-1 AS __pos")}, nil
 }
 
 func (db *onesDB) ExecContext(ctx context.Context, statement string, args ...any) (sql.Result, error) {
@@ -89,14 +89,19 @@ func (fakeResult) RowsAffected() (int64, error) { return 1, nil }
 
 type onesRow struct {
 	fakeRows
-	rows int
+	batch bool
+	rows  int
 }
 
 func (r *onesRow) Next() bool { r.idx++; return r.idx <= r.rows }
 
 func (r *onesRow) Scan(dest ...any) error {
-	for _, d := range dest {
-		if err := assignScanValue(d, int64(1)); err != nil {
+	for i, d := range dest {
+		value := int64(1)
+		if r.batch && i == len(dest)-1 {
+			value = 0
+		}
+		if err := assignScanValue(d, value); err != nil {
 			return err
 		}
 	}
@@ -107,12 +112,12 @@ func (r *onesRow) Scan(dest ...any) error {
 // after its own type.
 func repeatedFieldsSchema(t *testing.T) *introspection.Schema {
 	t.Helper()
-	id := introspection.Column{Name: "id", DataType: "int", IsPrimaryKey: true, IsAutoIncrement: true}
+	id := introspection.Column{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true, IsAutoIncrement: true}
 	column := func(name, dataType string) introspection.Column {
-		return introspection.Column{Name: name, DataType: dataType, IsNullable: true}
+		return introspection.Column{Name: name, DataType: dataType, ColumnType: dataType, IsNullable: true}
 	}
 	key := func(name string) introspection.Column {
-		return introspection.Column{Name: name, DataType: "int", IsPrimaryKey: true}
+		return introspection.Column{Name: name, DataType: "int", ColumnType: "int", IsPrimaryKey: true}
 	}
 	primary := func(columns ...string) introspection.Index {
 		return introspection.Index{Name: "PRIMARY", Unique: true, Columns: columns}

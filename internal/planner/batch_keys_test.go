@@ -1,0 +1,66 @@
+package planner
+
+import (
+	"strings"
+	"testing"
+
+	"tidb-graphql/internal/introspection"
+	"tidb-graphql/internal/tablekey"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestBatchKeyCasts(t *testing.T) {
+	for _, tc := range []struct{ typ, decl, want string }{
+		{"int", "INT(11)", "SIGNED"}, {"tinyint", "tinyint(1)", "SIGNED"}, {"bigint", "bigint(20) unsigned", "UNSIGNED"},
+		{"mediumint", "mediumint(8) zerofill", "UNSIGNED"}, {"smallint", "smallint signed", "SIGNED"},
+		{"decimal", "decimal(65,30) unsigned", "DECIMAL(65,30)"}, {"decimal", "decimal(65,0)", "DECIMAL(65,0)"},
+		{"bit", "bit(8)", ""}, {"varchar", "varchar(255)", ""},
+	} {
+		got, err := keyCast(introspection.Column{DataType: tc.typ, ColumnType: tc.decl})
+		require.NoError(t, err, tc.decl)
+		assert.Equal(t, tc.want, got, tc.decl)
+	}
+}
+
+func TestBatchInvalidInput(t *testing.T) {
+	table := introspection.Table{Name: "pets", Columns: []introspection.Column{{Name: "id"}}}
+	for _, decl := range []string{"", "int(0)", "int(256)", "int signed zerofill", "int unsigned extra", "bigint unsigned", "int) AS leaked", "decimal(0,0)", "decimal(66,0)", "decimal(2,3)", "decimal(65,31)", "decimal(4,1) /*"} {
+		input := intBatch(7)
+		col := &input.Source.Columns[0]
+		if strings.HasPrefix(decl, "decimal") {
+			col.DataType = "decimal"
+		}
+		col.ColumnType = decl
+		q, err := PlanManyToOneBatch(table, nil, []string{"id"}, input)
+		require.EqualError(t, err, "invalid relationship key metadata", decl)
+		assert.Empty(t, q)
+	}
+	input := intBatch(1)
+	input.Tuples[0].Values = []any{1, 2}
+	_, err := PlanManyToOneBatch(table, nil, []string{"id"}, input)
+	require.ErrorContains(t, err, "width")
+	input.LocalColumns = []string{"absent"}
+	_, err = PlanManyToOneBatch(table, nil, []string{"id"}, input)
+	require.ErrorIs(t, err, errKeyType)
+}
+
+func TestPositionJoinCompositeAndCollisions(t *testing.T) {
+	table := introspection.Table{Name: "__keys", Key: tablekey.TableKey{Database: "my`db", Table: "__keys"},
+		Columns: []introspection.Column{{Name: "__POS", IsPrimaryKey: true}, {Name: "__rn"}, {Name: "__key0_"}, {Name: "ow`ner"}}}
+	source := introspection.Table{Columns: []introspection.Column{{Name: "number", DataType: "decimal", ColumnType: "decimal(30,3)"}, {Name: "text", DataType: "varchar"}}}
+	input := BatchInput{Source: source, LocalColumns: []string{"text", "number"}, Tuples: []ParentTuple{
+		{Values: []any{"a'?", "999999999999999999999.101"}},
+		{Values: []any{"A'?", "999999999999999999999.102"}},
+	}}
+	join, err := input.join(table, table, []string{"ow`ner", "__rn"})
+	require.NoError(t, err)
+	assert.Contains(t, join.sql, "`my``db`.`__keys`.`ow``ner` AS __key0_1, CAST(NULL AS DECIMAL(30,3))")
+	assert.Contains(t, join.sql, "UNION ALL SELECT 0, ?, CAST(? AS DECIMAL(30,3)) UNION ALL SELECT 1, ?, CAST(? AS DECIMAL(30,3))")
+	assert.NotContains(t, join.sql, "a'?")
+	assert.Equal(t, []any{"a'?", "999999999999999999999.101", "A'?", "999999999999999999999.102"}, join.args)
+	assert.Equal(t, "__keys1", join.alias)
+	assert.Equal(t, "__rn1", join.rank)
+	assert.Equal(t, "__pos1", join.position)
+}

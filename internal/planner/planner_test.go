@@ -126,6 +126,14 @@ func TestPlanManyToOne(t *testing.T) {
 	assertArgsEqual(t, planned.Args, []interface{}{7})
 }
 
+func intBatch(keys ...int) BatchInput {
+	input := BatchInput{Source: introspection.Table{Columns: []introspection.Column{{Name: "id", DataType: "int", ColumnType: "int"}}}, LocalColumns: []string{"id"}}
+	for _, k := range keys {
+		input.Tuples = append(input.Tuples, ParentTuple{Values: []any{k}})
+	}
+	return input
+}
+
 func TestPlanManyToOneBatch(t *testing.T) {
 	table := introspection.Table{
 		Name: "accounts",
@@ -135,12 +143,9 @@ func TestPlanManyToOneBatch(t *testing.T) {
 		},
 	}
 
-	planned, err := PlanManyToOneBatch(table, nil, []string{"id"}, []ParentTuple{
-		{Values: []interface{}{7}},
-		{Values: []interface{}{9}},
-	})
+	planned, err := PlanManyToOneBatch(table, nil, []string{"id"}, intBatch(7, 9))
 	require.NoError(t, err)
-	assertSQLMatches(t, planned.SQL, "SELECT `id`, `email`, `id` AS __batch_parent_id FROM `accounts` WHERE `id` IN (?,?)")
+	assertSQLMatches(t, planned.SQL, "SELECT `accounts`.`id`, `accounts`.`email`, __keys.__pos FROM `accounts` INNER JOIN (SELECT -1 AS __pos, CAST(NULL AS SIGNED) AS __key0_ FROM `accounts` WHERE FALSE UNION ALL SELECT 0, CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED)) AS __keys ON `accounts`.`id` = __keys.__key0_")
 	assertArgsEqual(t, planned.Args, []interface{}{7, 9})
 }
 
@@ -172,14 +177,19 @@ func TestPlanManyToOneBatchComposite(t *testing.T) {
 		},
 	}
 
-	planned, err := PlanManyToOneBatch(table, nil, []string{"tenant_id", "id"}, []ParentTuple{
-		{Values: []interface{}{1, 10}},
-		{Values: []interface{}{1, 11}},
-	})
+	input := BatchInput{
+		Source: introspection.Table{Columns: []introspection.Column{
+			{Name: "tenant_id", DataType: "int", ColumnType: "int"},
+			{Name: "id", DataType: "int", ColumnType: "int"},
+		}},
+		LocalColumns: []string{"tenant_id", "id"},
+		Tuples:       []ParentTuple{{Values: []any{1, 10}}, {Values: []any{1, 11}}},
+	}
+	planned, err := PlanManyToOneBatch(table, nil, input.LocalColumns, input)
 	require.NoError(t, err)
-	assert.Contains(t, planned.SQL, "(`tenant_id`, `id`) IN ((?,?), (?,?))")
-	assert.Contains(t, planned.SQL, "`tenant_id` AS __batch_parent_0")
-	assert.Contains(t, planned.SQL, "`id` AS __batch_parent_1")
+	assert.Contains(t, planned.SQL, "UNION ALL SELECT 0, CAST(? AS SIGNED), CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED), CAST(? AS SIGNED)")
+	assert.Contains(t, planned.SQL, "`accounts`.`tenant_id` = __keys.__key0_")
+	assert.Contains(t, planned.SQL, "`accounts`.`id` = __keys.__key1_")
 	assertArgsEqual(t, planned.Args, []interface{}{1, 10, 1, 11})
 }
 
@@ -193,10 +203,10 @@ func TestPlanOneToManyBatch(t *testing.T) {
 		},
 	}
 
-	planned, err := PlanOneToManyBatch(table, nil, "user_id", []interface{}{1, 2}, 10, 0, nil, nil)
+	planned, err := PlanOneToManyBatch(table, nil, "user_id", intBatch(1, 2), 10, 0, nil, nil)
 	require.NoError(t, err)
 	assertSQLMatches(t, planned.SQL,
-		"SELECT `id`, `user_id`, `title`, __batch_parent_id FROM (SELECT `id`, `user_id`, `title`, `user_id` AS __batch_parent_id, ROW_NUMBER() OVER (PARTITION BY `user_id` ORDER BY `id`) AS __rn FROM `posts` WHERE `user_id` IN (?,?)) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __batch_parent_id, __rn",
+		"SELECT `id`, `user_id`, `title`, __pos FROM (SELECT `posts`.`id`, `posts`.`user_id`, `posts`.`title`, __keys.__pos, ROW_NUMBER() OVER (PARTITION BY __keys.__pos ORDER BY `posts`.`id` ASC) AS __rn FROM `posts` INNER JOIN (SELECT -1 AS __pos, CAST(NULL AS SIGNED) AS __key0_ FROM `posts` WHERE FALSE UNION ALL SELECT 0, CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED)) AS __keys ON `posts`.`user_id` = __keys.__key0_) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __pos, __rn",
 	)
 	assertArgsEqual(t, planned.Args, []interface{}{1, 2, 0, 10})
 }
@@ -216,10 +226,10 @@ func TestPlanOneToManyBatch_OrdersByBatchAliasWhenFKNotSelected(t *testing.T) {
 		{Name: "title"},
 	}
 
-	planned, err := PlanOneToManyBatch(table, selection, "user_id", []interface{}{1, 2}, 5, 0, nil, nil)
+	planned, err := PlanOneToManyBatch(table, selection, "user_id", intBatch(1, 2), 5, 0, nil, nil)
 	require.NoError(t, err)
 	assertSQLMatches(t, planned.SQL,
-		"SELECT `id`, `title`, __batch_parent_id FROM (SELECT `id`, `title`, `user_id` AS __batch_parent_id, ROW_NUMBER() OVER (PARTITION BY `user_id` ORDER BY `id`) AS __rn FROM `posts` WHERE `user_id` IN (?,?)) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __batch_parent_id, __rn",
+		"SELECT `id`, `title`, __pos FROM (SELECT `posts`.`id`, `posts`.`title`, __keys.__pos, ROW_NUMBER() OVER (PARTITION BY __keys.__pos ORDER BY `posts`.`id` ASC) AS __rn FROM `posts` INNER JOIN (SELECT -1 AS __pos, CAST(NULL AS SIGNED) AS __key0_ FROM `posts` WHERE FALSE UNION ALL SELECT 0, CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED)) AS __keys ON `posts`.`user_id` = __keys.__key0_) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __pos, __rn",
 	)
 	assertArgsEqual(t, planned.Args, []interface{}{1, 2, 0, 5})
 }
@@ -238,10 +248,10 @@ func TestPlanOneToManyBatch_WithWhere(t *testing.T) {
 		Condition: sq.Eq{sqlutil.QuoteIdentifier("title"): "first"},
 	}
 
-	planned, err := PlanOneToManyBatch(table, nil, "user_id", []interface{}{1, 2}, 5, 0, nil, where)
+	planned, err := PlanOneToManyBatch(table, nil, "user_id", intBatch(1, 2), 5, 0, nil, where)
 	require.NoError(t, err)
 	assertSQLMatches(t, planned.SQL,
-		"SELECT `id`, `user_id`, `title`, __batch_parent_id FROM (SELECT `id`, `user_id`, `title`, `user_id` AS __batch_parent_id, ROW_NUMBER() OVER (PARTITION BY `user_id` ORDER BY `id`) AS __rn FROM `posts` WHERE `user_id` IN (?,?) AND `title` = ?) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __batch_parent_id, __rn",
+		"SELECT `id`, `user_id`, `title`, __pos FROM (SELECT `posts`.`id`, `posts`.`user_id`, `posts`.`title`, __keys.__pos, ROW_NUMBER() OVER (PARTITION BY __keys.__pos ORDER BY `posts`.`id` ASC) AS __rn FROM `posts` INNER JOIN (SELECT -1 AS __pos, CAST(NULL AS SIGNED) AS __key0_ FROM `posts` WHERE FALSE UNION ALL SELECT 0, CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED)) AS __keys ON `posts`.`user_id` = __keys.__key0_ WHERE `title` = ?) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __pos, __rn",
 	)
 	assertArgsEqual(t, planned.Args, []interface{}{1, 2, "first", 0, 5})
 }
@@ -261,10 +271,7 @@ func TestPlanManyToManyBatch(t *testing.T) {
 		[]string{"tag_id"},
 		[]string{"id"},
 		[]introspection.Column{{Name: "id"}},
-		[]ParentTuple{
-			{Values: []interface{}{1}},
-			{Values: []interface{}{2}},
-		},
+		intBatch(1, 2),
 		10,
 		0,
 		nil,
@@ -272,7 +279,7 @@ func TestPlanManyToManyBatch(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assertSQLMatches(t, planned.SQL,
-		"SELECT `id`, __batch_parent_id FROM (SELECT `id`, `user_tags`.`user_id` AS __batch_parent_id, ROW_NUMBER() OVER (PARTITION BY `user_tags`.`user_id` ORDER BY `id`) AS __rn FROM `tags` INNER JOIN `user_tags` ON `user_tags`.`tag_id` = `tags`.`id` WHERE `user_tags`.`user_id` IN (?,?)) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __batch_parent_id, __rn",
+		"SELECT `id`, __pos FROM (SELECT `tags`.`id`, __keys.__pos, ROW_NUMBER() OVER (PARTITION BY __keys.__pos ORDER BY `tags`.`id` ASC) AS __rn FROM `tags` INNER JOIN `user_tags` ON `user_tags`.`tag_id` = `tags`.`id` INNER JOIN (SELECT -1 AS __pos, CAST(NULL AS SIGNED) AS __key0_ FROM `user_tags` WHERE FALSE UNION ALL SELECT 0, CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED)) AS __keys ON `user_tags`.`user_id` = __keys.__key0_) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __pos, __rn",
 	)
 	assertArgsEqual(t, planned.Args, []interface{}{1, 2, 0, 10})
 }
@@ -286,13 +293,10 @@ func TestPlanEdgeListBatch_CompositePKOrder(t *testing.T) {
 		},
 	}
 
-	planned, err := PlanEdgeListBatch(table, []string{"user_id"}, nil, []ParentTuple{
-		{Values: []interface{}{1}},
-		{Values: []interface{}{2}},
-	}, 10, 0, nil, nil)
+	planned, err := PlanEdgeListBatch(table, []string{"user_id"}, nil, intBatch(1, 2), 10, 0, nil, nil)
 	require.NoError(t, err)
 	assertSQLMatches(t, planned.SQL,
-		"SELECT `user_id`, `tag_id`, __batch_parent_id FROM (SELECT `user_id`, `tag_id`, `user_id` AS __batch_parent_id, ROW_NUMBER() OVER (PARTITION BY `user_id` ORDER BY `user_id`, `tag_id`) AS __rn FROM `user_tags` WHERE `user_id` IN (?,?)) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __batch_parent_id, __rn",
+		"SELECT `user_id`, `tag_id`, __pos FROM (SELECT `user_tags`.`user_id`, `user_tags`.`tag_id`, __keys.__pos, ROW_NUMBER() OVER (PARTITION BY __keys.__pos ORDER BY `user_tags`.`user_id` ASC, `user_tags`.`tag_id` ASC) AS __rn FROM `user_tags` INNER JOIN (SELECT -1 AS __pos, CAST(NULL AS SIGNED) AS __key0_ FROM `user_tags` WHERE FALSE UNION ALL SELECT 0, CAST(? AS SIGNED) UNION ALL SELECT 1, CAST(? AS SIGNED)) AS __keys ON `user_tags`.`user_id` = __keys.__key0_) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY __pos, __rn",
 	)
 	assertArgsEqual(t, planned.Args, []interface{}{1, 2, 0, 10})
 }

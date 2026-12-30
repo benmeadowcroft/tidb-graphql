@@ -88,6 +88,13 @@ func TestRoleAuthorization(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
+	t.Run("viewer reads nested posts", func(t *testing.T) {
+		token := mintTokenWithRole(t, privateKey, jwksServer.URL, "tidb-graphql", "test-key", time.Now().Add(time.Hour), roles.viewer)
+		resp := executeGraphQL(t, server.URL, token, "{ users { nodes { name posts { nodes { title } } } } }")
+		requireNoGraphQLErrors(t, resp)
+		require.JSONEq(t, `{"users":{"nodes":[{"name":"Alice","posts":{"nodes":[{"title":"Hello World"}]}},{"name":"Bob","posts":{"nodes":[{"title":"Second Post"}]}}]}}`, string(resp.Data))
+	})
+
 	t.Run("viewer access denied", func(t *testing.T) {
 		token := mintTokenWithRole(t, privateKey, jwksServer.URL, "tidb-graphql", "test-key", time.Now().Add(time.Hour), roles.viewer)
 

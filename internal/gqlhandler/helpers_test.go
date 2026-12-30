@@ -64,9 +64,9 @@ func (f *fakeDB) take() counts {
 	return taken
 }
 
-func (f *fakeDB) QueryContext(context.Context, string, ...any) (dbexec.Rows, error) {
+func (f *fakeDB) QueryContext(_ context.Context, query string, _ ...any) (dbexec.Rows, error) {
 	f.add(&f.counts.Reads)
-	return &oneRow{}, nil
+	return &oneRow{batch: strings.Contains(query, "-1 AS __pos")}, nil
 }
 
 func (f *fakeDB) ExecContext(context.Context, string, ...any) (sql.Result, error) {
@@ -121,7 +121,7 @@ type oneInserted struct{}
 func (oneInserted) LastInsertId() (int64, error) { return 1, nil }
 func (oneInserted) RowsAffected() (int64, error) { return 1, nil }
 
-type oneRow struct{ read bool }
+type oneRow struct{ read, batch bool }
 
 func (r *oneRow) Next() bool {
 	first := !r.read
@@ -130,10 +130,13 @@ func (r *oneRow) Next() bool {
 }
 
 func (r *oneRow) Scan(dest ...any) error {
-	for _, d := range dest {
+	for i, d := range dest {
 		switch d := d.(type) {
 		case *any:
 			*d = int64(1)
+			if r.batch && i == len(dest)-1 {
+				*d = int64(0)
+			}
 		case *int64:
 			*d = 1
 		case *int:
@@ -161,12 +164,12 @@ func companySchema(t testing.TB, db dbexec.QueryExecutor) *graphql.Schema {
 func companySnapshot(t testing.TB, db dbexec.QueryExecutor) *fixedSnapshot {
 	t.Helper()
 	primary := introspection.Index{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}
-	id := introspection.Column{Name: "id", DataType: "int", IsPrimaryKey: true, IsAutoIncrement: true}
+	id := introspection.Column{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true, IsAutoIncrement: true}
 	dbSchema := &introspection.Schema{Tables: []introspection.Table{
 		{Name: "companies", Columns: []introspection.Column{id, {Name: "size", DataType: "int", IsNullable: true}}, Indexes: []introspection.Index{primary}},
 		{
 			Name:        "users",
-			Columns:     []introspection.Column{id, {Name: "company_id", DataType: "int"}},
+			Columns:     []introspection.Column{id, {Name: "company_id", DataType: "int", ColumnType: "int"}},
 			Indexes:     []introspection.Index{primary, {Name: "company", Columns: []string{"company_id"}}},
 			ForeignKeys: []introspection.ForeignKey{{ColumnName: "company_id", ReferencedTable: "companies", ReferencedColumn: "id", ConstraintName: "company"}},
 		},

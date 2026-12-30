@@ -120,6 +120,19 @@ func TestBatchingMatchesUnbatched(t *testing.T) {
 	requireIntegrationEnv(t)
 	db := tidbcloud.NewTestDB(t)
 	seedBatchingFixture(t, db)
+	// Both junction columns also occur on the target. Its score is unrelated to the tag score.
+	execStatements(t, db.DB,
+		"CREATE TABLE articles (id INT PRIMARY KEY)",
+		"CREATE TABLE labels (tag_id INT PRIMARY KEY, score INT NOT NULL, INDEX(score,tag_id))",
+		"CREATE TABLE article_labels (score INT NOT NULL, tag_id INT NOT NULL, PRIMARY KEY(score,tag_id), FOREIGN KEY(score) REFERENCES articles(id), FOREIGN KEY(tag_id) REFERENCES labels(tag_id))",
+		"INSERT INTO articles VALUES (41),(42)", "INSERT INTO labels VALUES (5,10),(6,20)",
+		"INSERT INTO article_labels VALUES (41,5),(41,6),(42,6)",
+		"CREATE TABLE owners (code VARCHAR(20) COLLATE utf8mb4_general_ci PRIMARY KEY)",
+		"CREATE TABLE pets (id INT PRIMARY KEY, owner_id VARCHAR(20) COLLATE utf8mb4_general_ci, FOREIGN KEY(owner_id) REFERENCES owners(code))",
+		"CREATE TABLE owner_labels (owner_code VARCHAR(20) COLLATE utf8mb4_general_ci, tag_id INT, PRIMARY KEY(owner_code,tag_id), FOREIGN KEY(owner_code) REFERENCES owners(code), FOREIGN KEY(tag_id) REFERENCES labels(tag_id))",
+		"CREATE TABLE adoptions (owner_code VARCHAR(20) COLLATE utf8mb4_general_ci, article_id INT, notes VARCHAR(20), PRIMARY KEY(owner_code,article_id), FOREIGN KEY(owner_code) REFERENCES owners(code), FOREIGN KEY(article_id) REFERENCES articles(id))",
+		"INSERT INTO owners VALUES ('ann'),('bob')", "INSERT INTO pets VALUES (11,'ANN'),(12,'ann'),(13,'bob')",
+		"INSERT INTO owner_labels VALUES ('ANN',5),('bob',6)", "INSERT INTO adoptions VALUES ('ANN',41,'a'),('bob',42,'b')")
 	schema, executor := buildCountingSchema(t, db)
 
 	run := func(t *testing.T, ctx context.Context, query string) (string, int) {
@@ -132,6 +145,30 @@ func TestBatchingMatchesUnbatched(t *testing.T) {
 		return string(data), executor.statements
 	}
 
+	for _, tc := range []struct {
+		name, query, expected string
+		statements            int
+	}{
+		{"keys shared", "{ articles { nodes { labels { nodes { tagId score } } } } }",
+			`{"articles":{"nodes":[{"labels":{"nodes":[{"tagId":5,"score":10},{"tagId":6,"score":20}]}},{"labels":{"nodes":[{"tagId":6,"score":20}]}}]}}`, 2},
+		{"keys totals", "{ articles { nodes { labels(where:{score:{gt:0}}, orderBy:[{score:DESC}]) { nodes { score } totalCount aggregate { sum { score } } } } } }",
+			`{"articles":{"nodes":[{"labels":{"nodes":[{"score":20},{"score":10}],"totalCount":2,"aggregate":{"sum":{"score":30}}}},{"labels":{"nodes":[{"score":20}],"totalCount":1,"aggregate":{"sum":{"score":20}}}}]}}`, 6},
+		{"keys children", "{ owners { nodes { code pets { nodes { databaseId } } } } }",
+			`{"owners":{"nodes":[{"code":"ann","pets":{"nodes":[{"databaseId":11},{"databaseId":12}]}},{"code":"bob","pets":{"nodes":[{"databaseId":13}]}}]}}`, 2},
+		{"keys junctions", "{ owners { nodes { labels { nodes { score } } adoptions { nodes { notes } } } } }",
+			`{"owners":{"nodes":[{"labels":{"nodes":[{"score":10}]},"adoptions":{"nodes":[{"notes":"a"}]}},{"labels":{"nodes":[{"score":20}]},"adoptions":{"nodes":[{"notes":"b"}]}}]}}`, 3},
+		{"keys inverse", "{ pets { nodes { owner { code } } } }",
+			`{"pets":{"nodes":[{"owner":{"code":"ann"}},{"owner":{"code":"ann"}},{"owner":{"code":"bob"}}]}}`, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want, direct := run(t, context.Background(), tc.query)
+			assert.JSONEq(t, tc.expected, want)
+			got, count := run(t, resolver.NewBatchingContext(context.Background()), tc.query)
+			t.Logf("statements direct=%d batched=%d", direct, count)
+			assert.JSONEq(t, tc.expected, got)
+			assert.LessOrEqual(t, count, tc.statements)
+		})
+	}
 	const companies = "{ regions { nodes { databaseId companies { nodes { databaseId %s } } } } }"
 	below := func(selection string) string { return fmt.Sprintf(companies, selection) }
 
@@ -216,5 +253,89 @@ func TestBatchingKeepsRelationshipsApartAcrossDatabases(t *testing.T) {
 			require.Len(t, events, 1, field)
 			assert.Equal(t, want, asMap(t, events[0])["label"], field)
 		}
+	}
+}
+
+// TestBatchKeyTypes compares the same bindings through the real row scanner
+// and both relationship directions. The result contains no key scalars, so
+// display formatting cannot hide a wrong match.
+func TestBatchKeyTypes(t *testing.T) {
+	requireIntegrationEnv(t)
+	for _, tc := range []struct{ name, typ, a, b, x, y string }{
+		{"unsigned", "BIGINT UNSIGNED", "18446744073709551614", "18446744073709551615", "", ""},
+		{"decimal", "DECIMAL(30,3)", "999999999999999999999.101", "999999999999999999999.102", "", ""},
+		{"binary", "VARCHAR(20) COLLATE utf8mb4_bin", "'ANN'", "'ann'", "", ""},
+		{"accent", "VARCHAR(20) COLLATE utf8mb4_unicode_ci", "'ann'", "'bob'", "'ÁNN'", "'bob '"},
+		{"bytes", "BINARY(16)", "x'00ff'", "x'01ff'", "", ""},
+		{"date", "DATE", "'2000-01-01'", "'2001-01-01'", "", ""},
+		{"time", "TIME", "'01:02:03'", "'02:03:04'", "", ""},
+		{"datetime", "DATETIME", "'2000-01-01 01:02:03'", "'2001-01-01 02:03:04'", "", ""},
+		{"timestamp", "TIMESTAMP", "'2000-01-01 01:02:03'", "'2001-01-01 02:03:04'", "", ""},
+		{"year", "YEAR", "2000", "2001", "", ""},
+		{"float", "FLOAT", "1.25", "2.5", "", ""},
+		{"double", "DOUBLE", "1.25", "2.5", "", ""},
+		{"enum", "ENUM('a','b')", "'a'", "'b'", "", ""},
+		{"set", "SET('a','b')", "'a'", "'b'", "", ""},
+		{"bit", "BIT(8)", "0", "1", "", ""},
+		{"boolean", "TINYINT(1)", "0", "1", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := tidbcloud.NewTestDB(t)
+			db.DB.SetMaxOpenConns(1)
+			if tc.x == "" {
+				tc.x, tc.y = tc.a, tc.b
+			}
+			execStatements(t, db.DB,
+				"SET NAMES utf8mb4 COLLATE utf8mb4_bin",
+				"CREATE TABLE owners (code "+tc.typ+" PRIMARY KEY, label INT NOT NULL)",
+				"CREATE TABLE pets (id INT PRIMARY KEY, owner_id "+tc.typ+" NOT NULL, FOREIGN KEY(owner_id) REFERENCES owners(code))",
+				"INSERT INTO owners VALUES ("+tc.a+",10),("+tc.b+",20)",
+				"INSERT INTO pets VALUES (11,"+tc.x+"),(12,"+tc.y+")")
+			if tc.name == "boolean" || tc.name == "bit" {
+				execStatements(t, db.DB, "INSERT INTO owners VALUES (2,30)", "INSERT INTO pets VALUES (13,2)")
+			}
+			schema, executor := buildCountingSchema(t, db)
+			for direction, q := range []struct{ query, expected string }{
+				{"{ owners { nodes { label pets { nodes { databaseId } } } } }", `{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":12}]}}]}}`},
+				{"{ pets { nodes { owner { label } } } }", `{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}}]}}`},
+			} {
+				// Existing BIT bindings compare both byte strings to zero. Preserve
+				// the direct behaviour until raw keys are handled separately.
+				if tc.name == "bit" {
+					q.expected = []string{
+						`{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":11}]}},{"label":30,"pets":{"nodes":[{"databaseId":11}]}}]}}`,
+						`{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":10}},{"owner":{"label":10}}]}}`,
+					}[direction]
+				}
+				// The existing boolean conversion maps both 1 and 2 to true.
+				if tc.name == "boolean" {
+					q.expected = []string{
+						`{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":12}]}},{"label":30,"pets":{"nodes":[{"databaseId":12}]}}]}}`,
+						`{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}},{"owner":{"label":20}}]}}`,
+					}[direction]
+				}
+				for i, ctx := range []context.Context{context.Background(), resolver.NewBatchingContext(context.Background())} {
+					executor.statements = 0
+					result := graphql.Do(graphql.Params{Schema: schema, RequestString: q.query, Context: ctx})
+					data, err := json.Marshal(result.Data)
+					require.NoError(t, err)
+					// SET already fails in v0.14.0 batches. The driver rejects
+					// the scanner's []string, while direct predicates expand it.
+					if tc.name == "set" && i == 1 {
+						require.Len(t, result.Errors, direction+1)
+						for _, e := range result.Errors {
+							assert.Contains(t, e.Message, "unsupported type []string")
+						}
+						assert.Equal(t, 2, executor.statements)
+						continue
+					}
+					assert.Empty(t, result.Errors)
+					assert.JSONEq(t, q.expected, string(data))
+					if i == 1 {
+						assert.Equal(t, 2, executor.statements)
+					}
+				}
+			}
+		})
 	}
 }

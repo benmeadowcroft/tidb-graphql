@@ -11,48 +11,19 @@ import (
 )
 
 // PlanManyToOneBatch builds the SQL for a batched many-to-one lookup (FK -> parent table).
-func PlanManyToOneBatch(relatedTable introspection.Table, columns []introspection.Column, remoteColumns []string, values []ParentTuple) (SQLQuery, error) {
-	if len(values) == 0 {
+func PlanManyToOneBatch(relatedTable introspection.Table, columns []introspection.Column, remoteColumns []string, input BatchInput) (SQLQuery, error) {
+	if len(input.Tuples) == 0 {
 		return SQLQuery{}, nil
 	}
-	if len(remoteColumns) == 0 {
-		return SQLQuery{}, fmt.Errorf("many-to-one batch requires at least one remote column")
-	}
-	aliases := BatchParentAliases(len(remoteColumns))
-
-	builder := sq.Select(columnNames(relatedTable, columns)...).
-		From(relatedTable.SQLFrom())
-
-	if len(remoteColumns) == 1 {
-		flat := make([]interface{}, 0, len(values))
-		for _, tuple := range values {
-			if len(tuple.Values) != 1 {
-				return SQLQuery{}, fmt.Errorf("many-to-one batch tuple width mismatch")
-			}
-			flat = append(flat, tuple.Values[0])
-		}
-		builder = builder.
-			Where(sq.Eq{sqlutil.QuoteIdentifier(remoteColumns[0]): flat}).
-			Column(fmt.Sprintf("%s AS %s", sqlutil.QuoteIdentifier(remoteColumns[0]), aliases[0]))
-	} else {
-		whereSQL, whereArgs, err := buildTupleInCondition(quotedColumnNames(remoteColumns), values)
-		if err != nil {
-			return SQLQuery{}, err
-		}
-		if whereSQL == "" {
-			return SQLQuery{}, nil
-		}
-		builder = builder.Where(sq.Expr(whereSQL, whereArgs...))
-		for i, col := range remoteColumns {
-			builder = builder.Column(fmt.Sprintf("%s AS %s", sqlutil.QuoteIdentifier(col), aliases[i]))
-		}
-	}
-
-	query, args, err := builder.PlaceholderFormat(sq.Question).ToSql()
+	join, err := input.join(relatedTable, relatedTable, remoteColumns)
 	if err != nil {
 		return SQLQuery{}, err
 	}
-	return SQLQuery{SQL: query, Args: args}, nil
+	if len(columns) == 0 {
+		columns = relatedTable.Columns
+	}
+	projection := columnNamesQualified(relatedTable.Name, columns)
+	return SQLQuery{SQL: "SELECT " + strings.Join(projection, ", ") + ", " + join.alias + "." + join.position + " FROM " + relatedTable.SQLFrom() + join.sql, Args: join.args}, nil
 }
 
 // PlanManyToManyBatch builds a batched SQL query for many-to-many relationships with per-parent limits.
@@ -63,7 +34,7 @@ func PlanManyToManyBatch(
 	junctionRemoteFKColumns []string,
 	targetPKColumns []string,
 	columns []introspection.Column,
-	values []ParentTuple,
+	input BatchInput,
 	limit, offset int,
 	orderBy *OrderBy,
 	where *WhereClause,
@@ -86,14 +57,7 @@ func PlanManyToManyBatch(
 		)
 	}
 	fromClause := fmt.Sprintf("%s INNER JOIN %s ON %s", quotedTarget, quotedJunction, strings.Join(joinPredicates, " AND "))
-	partitionColumns := qualifiedColumnNames(quotedJunction, junctionLocalFKColumns)
-
-	orderClause, err := batchOrderClause(targetTable, orderBy)
-	if err != nil {
-		return SQLQuery{}, err
-	}
-	columnList := strings.Join(columnNames(targetTable, columns), ", ")
-	return buildBatchWindowQuery(fromClause, columnList, partitionColumns, orderClause, values, limit, offset, where)
+	return buildBatchWindowQuery(targetTable, junctionTable, fromClause, columns, junctionLocalFKColumns, input, limit, offset, orderBy, where)
 }
 
 // PlanEdgeListBatch builds a batched SQL query for edge list relationships with per-parent limits.
@@ -101,7 +65,7 @@ func PlanEdgeListBatch(
 	junctionTable introspection.Table,
 	junctionLocalFKColumns []string,
 	columns []introspection.Column,
-	values []ParentTuple,
+	input BatchInput,
 	limit, offset int,
 	orderBy *OrderBy,
 	where *WhereClause,
@@ -110,79 +74,7 @@ func PlanEdgeListBatch(
 		return SQLQuery{}, fmt.Errorf("edge-list batch requires at least one local FK column")
 	}
 
-	quotedTable := junctionTable.SQLFrom()
-	partitionColumns := quotedColumnNames(junctionLocalFKColumns)
-	orderClause, err := batchOrderClause(junctionTable, orderBy)
-	if err != nil {
-		return SQLQuery{}, err
-	}
-	columnList := strings.Join(columnNames(junctionTable, columns), ", ")
-	return buildBatchWindowQuery(quotedTable, columnList, partitionColumns, orderClause, values, limit, offset, where)
-}
-
-// buildBatchWindowQuery emits the shared ROW_NUMBER() window pattern used by
-// PlanManyToManyBatch and PlanEdgeListBatch.
-func buildBatchWindowQuery(
-	fromClause string,
-	columnList string,
-	partitionColumns []string,
-	orderClause string,
-	values []ParentTuple,
-	limit, offset int,
-	where *WhereClause,
-) (SQLQuery, error) {
-	if len(values) == 0 {
-		return SQLQuery{}, nil
-	}
-	if err := validateLimitOffset(limit, offset); err != nil {
-		return SQLQuery{}, err
-	}
-
-	partitionExpr := strings.Join(partitionColumns, ", ")
-	parentAliases := BatchParentAliases(len(partitionColumns))
-	innerParentCols := make([]string, len(partitionColumns))
-	outerParentCols := make([]string, len(partitionColumns))
-	for i := range partitionColumns {
-		innerParentCols[i] = fmt.Sprintf("%s AS %s", partitionColumns[i], parentAliases[i])
-		outerParentCols[i] = parentAliases[i]
-	}
-
-	whereSQL := ""
-	var whereArgs []interface{}
-	if where != nil && where.Condition != nil {
-		condSQL, condArgs, err := where.Condition.ToSql()
-		if err != nil {
-			return SQLQuery{}, err
-		}
-		whereSQL = " AND " + condSQL
-		whereArgs = condArgs
-	}
-	parentWhereSQL, parentWhereArgs, err := buildTupleInCondition(partitionColumns, values)
-	if err != nil {
-		return SQLQuery{}, err
-	}
-	if parentWhereSQL == "" {
-		return SQLQuery{}, nil
-	}
-
-	outerSelect := fmt.Sprintf("%s, %s", columnList, strings.Join(outerParentCols, ", "))
-	innerSelect := fmt.Sprintf("%s, %s", columnList, strings.Join(innerParentCols, ", "))
-	query := fmt.Sprintf(
-		"SELECT %s FROM (SELECT %s, ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS __rn FROM %s WHERE %s%s) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY %s, __rn",
-		outerSelect,
-		innerSelect,
-		partitionExpr,
-		orderClause,
-		fromClause,
-		parentWhereSQL,
-		whereSQL,
-		strings.Join(outerParentCols, ", "),
-	)
-
-	args := append([]interface{}{}, parentWhereArgs...)
-	args = append(args, whereArgs...)
-	args = append(args, offset, offset+limit)
-	return SQLQuery{SQL: query, Args: args}, nil
+	return buildBatchWindowQuery(junctionTable, junctionTable, junctionTable.SQLFrom(), columns, junctionLocalFKColumns, input, limit, offset, orderBy, where)
 }
 
 // PlanOneToManyBatch builds a batched SQL query with per-parent limits.
@@ -190,71 +82,55 @@ func PlanOneToManyBatch(
 	relatedTable introspection.Table,
 	columns []introspection.Column,
 	remoteColumn string,
-	values []interface{},
+	input BatchInput,
 	limit, offset int,
 	orderBy *OrderBy,
 	where *WhereClause,
 ) (SQLQuery, error) {
-	if len(values) == 0 {
+	return buildBatchWindowQuery(relatedTable, relatedTable, relatedTable.SQLFrom(), columns, []string{remoteColumn}, input, limit, offset, orderBy, where)
+}
+
+// Rank by the input position, never by the spelling of the stored key.
+func buildBatchWindowQuery(target, lookup introspection.Table, from string, columns []introspection.Column, remote []string, input BatchInput, limit, offset int, orderBy *OrderBy, where *WhereClause) (SQLQuery, error) {
+	if len(input.Tuples) == 0 {
 		return SQLQuery{}, nil
 	}
 	if err := validateLimitOffset(limit, offset); err != nil {
 		return SQLQuery{}, err
 	}
-
-	pkCols := introspection.PrimaryKeyColumns(relatedTable)
-	if len(pkCols) == 0 {
-		return SQLQuery{}, fmt.Errorf("%w: table %s", ErrNoPrimaryKey, relatedTable.Name)
+	join, err := input.join(target, lookup, remote)
+	if err != nil {
+		return SQLQuery{}, err
 	}
-
-	cols := columnNames(relatedTable, columns)
-	columnList := strings.Join(cols, ", ")
-	placeholders := sq.Placeholders(len(values))
-
-	// Build ORDER BY clause from all primary key columns (for composite PKs)
-	var pkOrderClauses []string
-	for _, pk := range pkCols {
-		pkOrderClauses = append(pkOrderClauses, sqlutil.QuoteIdentifier(pk.Name))
+	if len(columns) == 0 {
+		columns = target.Columns
 	}
-	orderClause := strings.Join(pkOrderClauses, ", ")
-	if orderBy != nil && len(orderBy.Columns) > 0 {
-		orderClause = strings.Join(orderByClauses(orderBy), ", ")
+	if orderBy == nil || len(orderBy.Columns) == 0 {
+		orderBy = &OrderBy{}
+		for _, pk := range introspection.PrimaryKeyColumns(target) {
+			orderBy.Columns = append(orderBy.Columns, pk.Name)
+		}
+		if len(orderBy.Columns) == 0 {
+			return SQLQuery{}, ErrNoPrimaryKey
+		}
 	}
-
-	quotedRemoteColumn := sqlutil.QuoteIdentifier(remoteColumn)
-	quotedTable := relatedTable.SQLFrom()
-
-	whereSQL := ""
-	var whereArgs []interface{}
+	order := strings.Join(orderByClausesQualified(target.Name, orderBy), ", ")
+	inner := strings.Join(columnNamesQualified(target.Name, columns), ", ")
+	outer := strings.Join(columnNames(target, columns), ", ")
+	filter := ""
+	args := join.args
 	if where != nil && where.Condition != nil {
-		condSQL, condArgs, err := where.Condition.ToSql()
+		condition, values, err := where.Condition.ToSql()
 		if err != nil {
 			return SQLQuery{}, err
 		}
-		whereSQL = " AND " + condSQL
-		whereArgs = condArgs
+		filter = " WHERE " + condition
+		args = append(args, values...)
 	}
-	// Unfortunately as these are column lists, we can't use Squirrel to build
-	// the query so need to create it directly.
-	outerSelect := fmt.Sprintf("%s, %s", columnList, BatchParentAlias)
-	innerSelect := fmt.Sprintf("%s, %s AS %s", columnList, quotedRemoteColumn, BatchParentAlias)
-	query := fmt.Sprintf(
-		"SELECT %s FROM (SELECT %s, ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS __rn FROM %s WHERE %s IN (%s)%s) AS __batch WHERE __rn > ? AND __rn <= ? ORDER BY %s, __rn",
-		outerSelect,
-		innerSelect,
-		quotedRemoteColumn,
-		orderClause,
-		quotedTable,
-		quotedRemoteColumn,
-		placeholders,
-		whereSQL,
-		BatchParentAlias,
-	)
-
-	args := append([]interface{}{}, values...)
-	args = append(args, whereArgs...)
-	args = append(args, offset, offset+limit)
-	return SQLQuery{SQL: query, Args: args}, nil
+	position := join.alias + "." + join.position
+	query := fmt.Sprintf("SELECT %s, %s FROM (SELECT %s, %s, ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS %s FROM %s%s%s) AS __batch WHERE %s > ? AND %s <= ? ORDER BY %s, %s",
+		outer, join.position, inner, position, position, order, join.rank, from, join.sql, filter, join.rank, join.rank, join.position, join.rank)
+	return SQLQuery{SQL: query, Args: append(args, offset, offset+limit)}, nil
 }
 
 // quotedColumnNames returns the backtick-quoted column identifiers with no table prefix.
@@ -337,22 +213,6 @@ func orderByClauses(orderBy *OrderBy) []string {
 	return clauses
 }
 
-func batchOrderClause(table introspection.Table, orderBy *OrderBy) (string, error) {
-	if orderBy != nil && len(orderBy.Columns) > 0 {
-		return strings.Join(orderByClauses(orderBy), ", "), nil
-	}
-
-	pkCols := introspection.PrimaryKeyColumns(table)
-	if len(pkCols) == 0 {
-		return "", ErrNoPrimaryKey
-	}
-
-	var pkOrderClauses []string
-	for _, pk := range pkCols {
-		pkOrderClauses = append(pkOrderClauses, sqlutil.QuoteIdentifier(pk.Name))
-	}
-	return strings.Join(pkOrderClauses, ", "), nil
-}
 func validateLimitOffset(limit, offset int) error {
 	if limit < 0 {
 		return fmt.Errorf("limit must be non-negative")

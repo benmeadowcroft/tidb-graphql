@@ -23,7 +23,7 @@ Core flow:
 1. A parent resolver loads rows.
 2. `seedBatchRows(...)` stamps each row with an internal parent key and stores rows in the request batch state.
 3. Child relationship resolver calls its `tryBatch*` helper.
-4. Helper gathers all relevant parent keys, builds a batched SQL plan, executes it, and groups results by `__batch_parent_id`.
+4. Helper gathers all relevant parent keys, builds a batched SQL plan, executes it, and groups results by the input position returned by TiDB.
 5. The batch's result is kept in request state, and sibling resolver calls read it from there.
 6. For connections, every row the batch returned, for all parents, becomes one group, so the next level down is fetched for all of them together.
 
@@ -34,7 +34,7 @@ flowchart LR
   C --> D["seedBatchRows stores request parent key"]
   D --> E["Child resolver calls tryBatch* helper"]
   E --> F["Planner builds batch SQL"]
-  F --> G["Group by __batch_parent_id"]
+  F --> G["Map positions to input keys"]
   G --> H["For connections, make one group of every returned row"]
   H --> I["Keep the result in batch state"]
   I --> J["Return per-parent rows"]
@@ -53,7 +53,7 @@ A batch has one result for the whole request. If any of its statements fails, no
 
 | Relationship shape | Resolver function | Batch helper | Batched when | Planner SQL strategy | Fallback |
 | --- | --- | --- | --- | --- | --- |
-| Many-to-one (object) | `makeManyToOneResolver` | `tryBatchManyToOne` | Parent rows available in batch state | `PlanManyToOneBatch`: single `IN (...)` lookup on target table with parent alias projection | Per-parent `PlanQuery(...IsManyToOne)` |
+| Many-to-one (object) | `makeManyToOneResolver` | `tryBatchManyToOne` | Parent rows available in batch state | `PlanManyToOneBatch`: join the target to the input keys and return their positions | Per-parent `PlanQuery(...IsManyToOne)` |
 | One-to-many (connection) | `makeOneToManyConnectionResolver` | `tryBatchOneToManyConnection` | **Forward first page only** (`after`, `before`, and `last` absent) and parent rows available | `PlanOneToManyConnectionBatch` fetches `first+1` rows per parent + per-parent count SQL | Per-parent `PlanOneToManyConnection` (used for cursor/backward pages) |
 | Many-to-many (connection) | `makeManyToManyConnectionResolver` | `tryBatchManyToManyConnection` | **Forward first page only** (`after`, `before`, and `last` absent) and parent rows available | `PlanManyToManyConnectionBatch` fetches `first+1` rows per parent + per-parent count SQL | Per-parent `PlanManyToManyConnection` (used for cursor/backward pages) |
 | Edge-list (connection) | `makeEdgeListConnectionResolver` | `tryBatchEdgeListConnection` | **Forward first page only** (`after`, `before`, and `last` absent) and parent rows available | `PlanEdgeListConnectionBatch` fetches `first+1` rows per parent + per-parent count SQL | Per-parent `PlanEdgeListConnection` (used for cursor/backward pages) |
@@ -62,7 +62,11 @@ A batch has one result for the whole request. If any of its statements fails, no
 
 ### Connection relationships
 
-- `tryBatchManyToOne` uses a straightforward `IN (...)` plan because each parent expects a single related row.
+Each distinct non-null input tuple gets a position within its chunk. The query joins the lookup table to a derived table of positions and bound keys. TiDB compares the keys using its own comparison rules. An empty first branch supplies the lookup column's collation. Integer and decimal inputs use explicit casts to keep adjacent large values distinct.
+
+For example, a child stored with `ANN` can match parent `ann` under a case-insensitive collation. If two spellings both match one target, each position gets its own result. The resolver removes the position before caching and uses the original inputs for lazy totals. An invalid position fails the entire batch.
+
+- `tryBatchManyToOne` returns a single related row per matching input.
 - First-page forward requests are batched by `tryBatchOneToManyConnection`, `tryBatchManyToManyConnection`, and `tryBatchEdgeListConnection`.
 - Cursor pages (`after` or `before` present) and backward windows (`last`) intentionally fall back to per-parent seek queries for correctness and manageable SQL complexity.
 - Batched connection data plans fetch `first + 1` rows per parent to compute `hasNextPage`, then trim to `first`.
@@ -84,7 +88,7 @@ Fallback changes round-trip count, not response correctness.
 
 ## Performance mechanics
 
-- Parent key lists are chunked by `batchMaxInClause` (currently `1000`) to avoid oversized `IN` lists.
+- Parent key lists are chunked by `batchChunkSize` (currently `1000`) to bound the number of input rows in each join.
 - Query-count intuition:
   - without batching: `users(first: 100)` + nested relationship can trigger ~100 child queries.
   - with batching: the same nested field triggers one query per chunk of distinct parent values (often 1). Fields with different arguments or columns need their own.

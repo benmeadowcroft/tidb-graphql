@@ -436,19 +436,19 @@ func TestBatchManyToMany_EmitsTracingSpan(t *testing.T) {
 	defer cleanup()
 
 	executor := &fakeExecutor{responses: [][][]any{
-		{{11, 1}},
+		{{11, 0}},
 	}}
 
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 	tags := introspection.Table{
 		Name: "tags",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 

@@ -31,6 +31,7 @@ Responses follow the [GraphQL over HTTP specification](https://http-spec.graphql
 | 422 | The request can be read but is refused: there is no query, the query is invalid or over a limit, or a variable has the wrong value. |
 
 - A response has `data` only if the operation ran. It is `null` if a required field failed. A cancelled request can also have `"data": null`, whether or not it ran.
+- For a response with both `data` and `errors` the specification recommends the status 294, which is new. This server uses 200.
 - For 400, 405, 413, 415 and 422 the body has GraphQL `errors` that say what is wrong. Some have a code in `errors[0].extensions.code`.
 - Signing in, roles, rate limits and a schema that isn't ready have their own statuses, such as 401, 403, 429 and 503. Those don't always have a GraphQL body.
 
@@ -43,6 +44,26 @@ The `Accept` header decides the content type:
 | Only `application/json`, `*/*` or nothing | `application/json` | `application/graphql-response+json` |
 
 If the header refuses one type with `q=0`, the other is used, as long as the header accepts it, by name or with a wildcard. If it accepts neither, the server still answers with one of them, and not with an error.
+
+### Responses to mutations
+
+A request's mutations share one transaction, which is finished before the response is sent. Either all of their changes are saved or none are:
+
+| Response | Saved |
+|---|---|
+| Every mutation returned a success type or `NotFoundError` | Everything |
+| Any mutation returned another error type | Nothing |
+| `errors`, with `"data": null` | Nothing, unless the code is `COMMIT_OUTCOME_UNKNOWN` |
+| `errors`, with the code `COMMIT_OUTCOME_UNKNOWN` | Everything or nothing. The connection to the database failed while saving, so the server can't tell. |
+| HTTP 500 from this server | Nothing |
+| No response, part of one, or an error from something in between, such as a proxy | Everything or nothing |
+
+- Select `__typename` on every mutation. Without it, an error type that the query doesn't mention looks like an empty object.
+- A mutation that worked, but was undone, returns `InternalError`. Its message says whether another mutation failed or the changes couldn't be committed.
+- An error in a field that a mutation returns, such as a related row that the role may not read, undoes the changes too.
+- If nothing was saved, sending the request again can't repeat a change.
+- If you can't tell, sending it again could. Check whether it was saved first. If the change isn't there, that doesn't prove it won't be, because a commit can still be finishing.
+- To make sending a create again safe, let the client choose a unique value, such as an order number in a column with a unique index. While the first row exists, a second one is refused.
 
 ### Request limits
 

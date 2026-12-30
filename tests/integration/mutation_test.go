@@ -19,6 +19,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// finishMutation ends a transaction the way the GraphQL handler does if there are no other errors.
+func finishMutation(mc *resolver.MutationContext) error {
+	if failed, _ := mc.Outcome(); failed {
+		return mc.Rollback()
+	}
+	return mc.Commit()
+}
+
 // executeMutation is a helper that runs a mutation within a transaction context
 func executeMutation(t *testing.T, schema graphql.Schema, db *dbexec.StandardExecutor, query string, variables map[string]interface{}) *graphql.Result {
 	t.Helper()
@@ -38,7 +46,7 @@ func executeMutation(t *testing.T, schema graphql.Schema, db *dbexec.StandardExe
 	})
 
 	// Finalize the transaction
-	err = mc.Finalize()
+	err = finishMutation(mc)
 	require.NoError(t, err, "Failed to finalize transaction")
 
 	return result
@@ -64,10 +72,9 @@ func executeMutationExpectRollback(t *testing.T, schema graphql.Schema, db *dbex
 
 	// Business errors are represented in mutation data unions, not result.Errors.
 	// This helper is only used by tests that expect rollback semantics.
-	mc.MarkError()
 
 	// Finalize the transaction (should rollback due to errors)
-	err = mc.Finalize()
+	err = finishMutation(mc)
 	require.NoError(t, err, "Failed to finalize transaction")
 
 	return result
@@ -984,8 +991,7 @@ func TestMutation_TransactionRollbackOnSecondMutation(t *testing.T) {
 	assert.Equal(t, "ConflictError", wrapper2["__typename"])
 
 	// Mark error and finalize (should rollback)
-	mc.MarkError()
-	err = mc.Finalize()
+	err = finishMutation(mc)
 	require.NoError(t, err)
 
 	// Verify that the first mutation was also rolled back

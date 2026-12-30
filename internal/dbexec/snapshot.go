@@ -87,6 +87,7 @@ type sessionOp func(context.Context, *sql.Conn) (sessionCleanup, error)
 type reservedConn struct {
 	conn     *sql.Conn
 	cleanups []sessionCleanup
+	discard  bool // don't let the connection be used again, even if the cleanups work
 }
 
 func acquireConnWithSession(ctx context.Context, db *sql.DB, ops ...sessionOp) (*reservedConn, error) {
@@ -125,7 +126,7 @@ func (r *reservedConn) cleanup(ctx context.Context) error {
 	for i := len(r.cleanups) - 1; i >= 0; i-- {
 		cleanupErr = errors.Join(cleanupErr, r.cleanups[i](cleanupCtx, r.conn))
 	}
-	if cleanupErr != nil {
+	if cleanupErr != nil || r.discard {
 		cleanupErr = errors.Join(cleanupErr, discardConn(r.conn))
 	}
 	if err := r.conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {

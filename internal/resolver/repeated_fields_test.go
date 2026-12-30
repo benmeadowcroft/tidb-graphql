@@ -205,7 +205,7 @@ func (f *fieldRunner) run(t *testing.T, query string, variables map[string]any) 
 	}
 	result := graphql.Execute(graphql.ExecuteParams{Schema: f.schema, AST: request.Document, Args: variables, Context: ctx})
 	if mc != nil {
-		require.NoError(t, mc.Finalize())
+		require.NoError(t, finishMutation(mc))
 	}
 	assert.Equal(t, before, printer.Print(request.Document), "the parsed query changed")
 	body, err := json.Marshal(result)

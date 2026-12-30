@@ -3,7 +3,9 @@ package gqlhandler
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,10 +19,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mutationSchema has one mutation, run, that calls the given function.
+// mutationSchema has one mutation, run, that calls the given function. Like a generated one, it records a result unless
+// there is an error.
 func mutationSchema(t *testing.T, run graphql.FieldResolveFn) *graphql.Schema {
 	t.Helper()
-	fields := graphql.Fields{"run": {Type: graphql.String, Resolve: run}}
+	return mutationSchemaOf(t, graphql.String, run)
+}
+
+func mutationSchemaOf(t *testing.T, of graphql.Output, run graphql.FieldResolveFn) *graphql.Schema {
+	t.Helper()
+	fields := graphql.Fields{"run": {Type: of, Resolve: func(p graphql.ResolveParams) (any, error) {
+		result, err := run(p)
+		if mutation := resolver.MutationContextFromContext(p.Context); mutation != nil && err == nil {
+			mutation.RecordResult()
+		}
+		return result, err
+	}}}
 	schema, err := graphql.NewSchema(graphql.SchemaConfig{
 		Query:    graphql.NewObject(graphql.ObjectConfig{Name: "Query", Fields: fields}),
 		Mutation: graphql.NewObject(graphql.ObjectConfig{Name: "Mutation", Fields: fields}),
@@ -43,25 +57,16 @@ func TestTransactionOutcomes(t *testing.T) {
 		{"success", &fakeDB{}, "mutation{run}", succeed, 200, `{"data":{"run":"done"}}`, counts{Begins: 1, Commits: 1}},
 		{"query", &fakeDB{}, "{run}", succeed, 200, `{"data":{"run":"done"}}`, counts{}},
 		{
-			"resolver reports a failure as a result", &fakeDB{}, "mutation{run}",
-			func(p graphql.ResolveParams) (any, error) {
-				resolver.MutationContextFromContext(p.Context).MarkError()
-				return "failed", nil
-			},
-			200, `{"data":{"run":"failed"}}`, counts{Begins: 1, Rollbacks: 1},
-		},
-		{
-			// Our own mutations report every failure as above, so this is only other fields, such as a related row.
 			"resolver returns an error", &fakeDB{}, "mutation{run}",
 			func(graphql.ResolveParams) (any, error) { return nil, errors.New("oops") },
-			200, `{"data":{"run":null},"errors":[{"message":"oops","locations":[{"line":1,"column":10}],"path":["run"]}]}`,
-			counts{Begins: 1, Commits: 1},
+			200, `{"data":null,"errors":[{"message":"oops","locations":[{"line":1,"column":10}],"path":["run"]}]}`,
+			counts{Begins: 1, Rollbacks: 1},
 		},
 		{
 			"resolver panics", &fakeDB{}, "mutation{run}",
 			func(graphql.ResolveParams) (any, error) { panic(errors.New("oops")) },
-			200, `{"data":{"run":null},"errors":[{"message":"oops","locations":[{"line":1,"column":10}],"path":["run"]}]}`,
-			counts{Begins: 1, Commits: 1},
+			200, `{"data":null,"errors":[{"message":"oops","locations":[{"line":1,"column":10}],"path":["run"]}]}`,
+			counts{Begins: 1, Rollbacks: 1},
 		},
 		{"invalid", &fakeDB{}, "mutation{nope}", succeed, 422, `{"errors":[{"message":"Cannot query field \"nope\" on type \"Mutation\".","locations":[{"line":1,"column":10}]}]}`, counts{}},
 		{"unknown operation", &fakeDB{}, "mutation A{run} mutation B{run}", succeed, 422, `{"errors":[{"message":"Must provide operation name if query contains multiple operations.","locations":[]}]}`, counts{}},
@@ -82,7 +87,7 @@ func TestTransactionOutcomes(t *testing.T) {
 		w := send(New(testConfig(schema, db)), asJSON("mutation($v:Boolean!){run @include(if:$v)}", `"variables":{}`))
 		assert.Equal(t, 422, w.Code)
 		assert.Contains(t, w.Body.String(), "$v")
-		assert.Equal(t, counts{Begins: 1, Commits: 1}, db.take())
+		assert.Equal(t, counts{Begins: 1, Rollbacks: 1}, db.take())
 		assert.False(t, called)
 	})
 
@@ -102,15 +107,78 @@ func TestTransactionOutcomes(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "mutation transaction not available")
 	})
 
+	// JSON has no way to write infinity.
+	infinite := func(serialize func() any) *graphql.Scalar {
+		return graphql.NewScalar(graphql.ScalarConfig{Name: "Infinite", Serialize: func(any) any { return serialize() }})
+	}
+
+	t.Run("result can't be encoded", func(t *testing.T) {
+		db := &fakeDB{}
+		schema := mutationSchemaOf(t, infinite(func() any { return math.Inf(1) }), succeed)
+		w := send(New(testConfig(schema, db)), asJSON("mutation{run}"))
+		assert.Equal(t, 500, w.Code)
+		assert.Equal(t, "failed to encode the response\n", w.Body.String())
+		assert.Equal(t, counts{Begins: 1, Rollbacks: 1}, db.take())
+	})
+
+	t.Run("answer to a refused commit can't be encoded", func(t *testing.T) {
+		db, runs := &fakeDB{commitErr: driver.ErrBadConn}, 0
+		schema := mutationSchemaOf(t, infinite(func() any {
+			if runs++; runs > 1 {
+				return math.Inf(1)
+			}
+			return 1
+		}), succeed)
+		w := send(New(testConfig(schema, db)), asJSON("mutation{run}"))
+		assert.Equal(t, 500, w.Code)
+		assert.Equal(t, "failed to encode the response\n", w.Body.String())
+		assert.Equal(t, counts{Begins: 1, Commits: 1}, db.take())
+	})
+
+	t.Run("second run has an error", func(t *testing.T) {
+		db := &fakeDB{commitErr: driver.ErrBadConn}
+		schema := mutationSchema(t, func(p graphql.ResolveParams) (any, error) {
+			if resolver.MutationContextFromContext(p.Context).IsUndone() {
+				return nil, errors.New("oops")
+			}
+			return "done", nil
+		})
+		w := send(New(testConfig(schema, db)), asJSON("mutation{run}"))
+		assert.Equal(t, 200, w.Code)
+		assert.JSONEq(t, `{"data":null,"errors":[{"message":"oops","locations":[{"line":1,"column":10}],"path":["run"]}]}`, w.Body.String())
+		assert.Equal(t, counts{Begins: 1, Commits: 1}, db.take())
+	})
+
+	t.Run("panic before the commit", func(t *testing.T) {
+		db := &fakeDB{}
+		h := New(testConfig(mutationSchemaOf(t, infinite(func() any { return actsAsJSON(func() { panic("can't encode") }) }), succeed), db))
+		assert.PanicsWithValue(t, "can't encode", func() { send(h, asJSON("mutation{run}")) })
+		assert.Equal(t, counts{Begins: 1, Rollbacks: 1}, db.take())
+	})
+
+	t.Run("cancelled just before the commit", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		db, w := &fakeDB{}, httptest.NewRecorder()
+		schema := mutationSchemaOf(t, infinite(func() any { return actsAsJSON(cancel) }), succeed)
+		New(testConfig(schema, db)).ServeHTTP(w, asJSON("mutation{run}").build().WithContext(ctx))
+		assert.JSONEq(t, `{"data":null,"errors":[{"message":"context canceled","locations":[]}]}`, w.Body.String())
+		assert.Equal(t, counts{Begins: 1, Rollbacks: 1}, db.take())
+	})
+
 	t.Run("panic while responding", func(t *testing.T) {
 		db := &fakeDB{}
 		h := New(testConfig(mutationSchema(t, succeed), db))
 		assert.PanicsWithValue(t, "broken connection", func() {
 			h.ServeHTTP(brokenWriter{httptest.NewRecorder()}, asJSON("mutation{run}").build())
 		})
-		assert.Equal(t, counts{Begins: 1, Rollbacks: 1}, db.take())
+		assert.Equal(t, counts{Begins: 1, Commits: 1}, db.take(), "it was saved before it was sent")
 	})
 }
+
+// actsAsJSON is called when it is encoded.
+type actsAsJSON func()
+
+func (f actsAsJSON) MarshalJSON() ([]byte, error) { f(); return []byte("1"), nil }
 
 type brokenWriter struct{ http.ResponseWriter }
 
@@ -141,23 +209,4 @@ func TestCancelledMutation(t *testing.T) {
 	assert.JSONEq(t, `{"data":null,"errors":[{"message":"context canceled","locations":[]}]}`, w.Body.String())
 	assert.ErrorIs(t, <-lateWrite, sql.ErrTxDone)
 	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-// A mutation can finish and then be cancelled before it commits.
-func TestMutationCancelledBeforeCommit(t *testing.T) {
-	db := &fakeDB{}
-	ctx, cancel := context.WithCancel(context.Background())
-	h := New(testConfig(mutationSchema(t, func(graphql.ResolveParams) (any, error) { return "done", nil }), db))
-	h.ServeHTTP(cancellingWriter{httptest.NewRecorder(), cancel}, asJSON("mutation{run}").build().WithContext(ctx))
-	assert.Equal(t, counts{Begins: 1, Rollbacks: 1}, db.take())
-}
-
-type cancellingWriter struct {
-	http.ResponseWriter
-	cancel func()
-}
-
-func (w cancellingWriter) Write(b []byte) (int, error) {
-	w.cancel()
-	return w.ResponseWriter.Write(b)
 }

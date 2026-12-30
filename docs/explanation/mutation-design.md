@@ -50,6 +50,20 @@ Rationale:
 - update without a matching row is often treated as an idempotent “no row changed” outcome
 - delete benefits from explicit absence feedback in many client workflows
 
+## One transaction for each request
+
+All of a request's mutations share one transaction. The server commits it only if every mutation returned a result and no field had an error, and it sends the response only after that. So a response never claims a success that wasn't saved.
+
+`NotFoundError` counts as a result. Nothing went wrong, so it doesn't undo the other mutations.
+
+When one mutation fails, the others are undone, and their successes are no longer true. They return `InternalError` with a message that says so. The same happens if the database refuses the commit, for example because of a conflicting write. The client keeps one way to handle failures. To build that response the server runs the operation a second time, but each mutation returns its error at once and nothing reaches the database.
+
+Errors outside the unions, such as a related row that can't be read, also undo everything, and `data` is `null`. Many clients treat any `errors` as a failure and send the mutation again, which must not repeat the change.
+
+If the connection fails during the commit, nobody knows whether the changes were saved. That is a GraphQL error with the code `COMMIT_OUTCOME_UNKNOWN`, and not a typed error, because a client needs to tell it apart. After every other error from this server nothing was saved, so sending the mutation again can't repeat a change. After this one it could.
+
+[HTTP endpoints](../reference/endpoints.md#responses-to-mutations) lists what each response means.
+
 ## Error detail and safety choices
 
 Mutation errors are normalized into stable, safe error types.
@@ -83,6 +97,7 @@ This keeps generated schemas predictable and avoids runtime surprises.
 - [Mutate data with typed results](../tutorials/mutation-basics.md)
 
 ## Reference
+- [HTTP endpoints](../reference/endpoints.md#responses-to-mutations)
 - [GraphQL schema mapping](../reference/graphql-schema.md)
 - [Configuration reference](../reference/configuration.md)
 

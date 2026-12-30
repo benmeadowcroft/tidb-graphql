@@ -316,11 +316,12 @@ func TestWhichMutationsRun(t *testing.T) {
 								// Wrong variables are only found once the transaction has started. Nothing then runs in it.
 								wantDid := counts{Reads: did.Reads}
 								if allowed && picked {
-									wantDid.Begins, wantDid.Commits = 1, 1
+									wantDid.Begins, wantDid.Rollbacks = 1, 1
 								}
 								if want {
 									ran++
 									wantDid.Writes = 1
+									wantDid.Commits, wantDid.Rollbacks = 1, 0
 								}
 								if did != wantDid || (did.Reads > 0 && w.Code != 200) {
 									t.Fatalf("did %+v, want %+v: %s", did, wantDid, description)

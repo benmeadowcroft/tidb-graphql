@@ -73,7 +73,7 @@ func TestMutationDeleteResolver_EmitsTracingSpan(t *testing.T) {
 		t.Fatalf("delete resolver returned error: %v", err)
 	}
 
-	if err := mc.Finalize(); err != nil {
+	if err := finishMutation(mc); err != nil {
 		t.Fatalf("Finalize failed: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -158,7 +158,7 @@ func TestMutationDeleteResolver_NotFound_EmitsTypedFailureSpan(t *testing.T) {
 		t.Fatalf("payload __typename = %v, want NotFoundError", got)
 	}
 
-	if err := mc.Finalize(); err != nil {
+	if err := finishMutation(mc); err != nil {
 		t.Fatalf("Finalize failed: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -237,7 +237,7 @@ func TestMutationCreateResolver_InvalidInput_EmitsTypedFailureSpan(t *testing.T)
 		t.Fatalf("payload __typename = %v, want InputValidationError", got)
 	}
 
-	if err := mc.Finalize(); err != nil {
+	if err := finishMutation(mc); err != nil {
 		t.Fatalf("Finalize failed: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -322,7 +322,7 @@ func TestMutationDeleteResolver_ExecutionError_EmitsErrorStatus(t *testing.T) {
 		t.Fatalf("payload __typename = %v, want InternalError", got)
 	}
 
-	if err := mc.Finalize(); err != nil {
+	if err := finishMutation(mc); err != nil {
 		t.Fatalf("Finalize failed: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

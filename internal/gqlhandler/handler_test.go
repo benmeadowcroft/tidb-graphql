@@ -235,6 +235,37 @@ func recordMetrics(t *testing.T) (*observability.GraphQLMetrics, *sdkmetric.Manu
 	return metrics, reader
 }
 
+// countRequests counts the requests in the metrics by type, and by whether they had errors.
+func countRequests(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
+	t.Helper()
+	var collected metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &collected))
+	got := map[string]int64{}
+	for _, scope := range collected.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			sum, ok := metric.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+			for _, point := range sum.DataPoints {
+				switch metric.Name {
+				case "graphql.requests.total":
+					operationType, _ := point.Attributes.Value("operation_type")
+					hasErrors, _ := point.Attributes.Value("has_errors")
+					key := operationType.AsString()
+					if hasErrors.AsBool() {
+						key += " with errors"
+					}
+					got[key] += point.Value
+				case "graphql.requests.active":
+					assert.Zero(t, point.Value)
+				}
+			}
+		}
+	}
+	return got
+}
+
 func TestObservability(t *testing.T) {
 	spans := recordSpans(t)
 	db := &fakeDB{}
@@ -277,32 +308,7 @@ func TestObservability(t *testing.T) {
 	send(h, request{method: "GET", url: url.Values{"query": {"{__typename}"}}}) // not counted
 	send(h, request{method: "GET", accept: "text/html"})                        // no metrics or span
 
-	var collected metricdata.ResourceMetrics
-	require.NoError(t, reader.Collect(context.Background(), &collected))
-	got := map[string]int64{}
-	for _, scope := range collected.ScopeMetrics {
-		for _, metric := range scope.Metrics {
-			sum, ok := metric.Data.(metricdata.Sum[int64])
-			if !ok {
-				continue
-			}
-			for _, point := range sum.DataPoints {
-				switch metric.Name {
-				case "graphql.requests.total":
-					operationType, _ := point.Attributes.Value("operation_type")
-					hasErrors, _ := point.Attributes.Value("has_errors")
-					key := operationType.AsString()
-					if hasErrors.AsBool() {
-						key += " with errors"
-					}
-					got[key] += point.Value
-				case "graphql.requests.active":
-					assert.Zero(t, point.Value)
-				}
-			}
-		}
-	}
-	assert.Equal(t, want, got)
+	assert.Equal(t, want, countRequests(t, reader))
 
 	var executions []sdktrace.ReadOnlySpan
 	for _, span := range spans.Ended() {

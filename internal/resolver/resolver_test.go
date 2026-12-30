@@ -1040,7 +1040,7 @@ func TestCreateResolver_UniqueViolation_ConflictError(t *testing.T) {
 	assert.Equal(t, "ConflictError", payload["__typename"])
 	assert.Equal(t, "Duplicate entry", payload["message"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1081,7 +1081,7 @@ func TestCreateResolver_InvalidInput_ValidationError(t *testing.T) {
 	assert.Equal(t, "InputValidationError", payload["__typename"])
 	assert.Contains(t, payload["message"], "unknown or disallowed column")
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1236,7 +1236,7 @@ func TestCreateResolver_ConnectMultipleStrategies_ValidationError(t *testing.T) 
 	assert.Equal(t, "InputValidationError", payload["__typename"])
 	assert.Contains(t, payload["message"], "exactly one strategy")
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1300,7 +1300,7 @@ func TestCreateResolver_ConnectIDCoercesNonString_ValidationError(t *testing.T) 
 	require.True(t, ok)
 	assert.Equal(t, "InputValidationError", payload["__typename"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1485,7 +1485,7 @@ func TestCreateResolver_NestedUsesReferencedNonPKColumnValue(t *testing.T) {
 	assert.EqualValues(t, 1, account["databaseId"])
 	assert.Equal(t, "Acme", account["name"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1604,7 +1604,7 @@ func TestCreateResolver_PureM2MConnect_InsertsJunctionRows(t *testing.T) {
 	assert.EqualValues(t, 1, user["databaseId"])
 	assert.Equal(t, "alice", user["username"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1659,7 +1659,7 @@ func TestUpdateResolver_NotFound_SuccessWithNullEntity(t *testing.T) {
 	require.True(t, exists)
 	assert.Nil(t, payload[entityField])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1706,7 +1706,7 @@ func TestDeleteResolver_SuccessShape(t *testing.T) {
 	assert.Equal(t, id, payload["id"])
 	assert.EqualValues(t, 7, payload["databaseId"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1752,7 +1752,7 @@ func TestDeleteResolver_NotFound_NotFoundError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "NotFoundError", payload["__typename"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1789,7 +1789,7 @@ func TestDeleteResolver_BadNodeID_ValidationError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "InputValidationError", payload["__typename"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1835,7 +1835,7 @@ func TestDeleteResolver_FKRestrict_ConstraintError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "ConstraintError", payload["__typename"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1881,7 +1881,7 @@ func TestDeleteResolver_PermissionDenied_PermissionError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "PermissionError", payload["__typename"])
 
-	require.NoError(t, mc.Finalize())
+	require.NoError(t, finishMutation(mc))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

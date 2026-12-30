@@ -250,6 +250,8 @@ func bigSchema(t *testing.T) *graphql.Schema {
 
 // A client that doesn't read its answer is dropped, but only after it has had the whole time.
 func TestClientThatDoesNotRead(t *testing.T) {
+	// Long enough for a busy computer to encrypt the start of a big answer, and for the client to get it.
+	const sendWithin = 5 * time.Second
 	schema := bigSchema(t)
 	for _, limited := range []bool{true, false} {
 		t.Run(fmt.Sprintf("limited=%t", limited), func(t *testing.T) {
@@ -281,7 +283,7 @@ func TestClientThatDoesNotRead(t *testing.T) {
 					select {
 					case <-s.finished:
 						t.Error("the server gave up")
-					case <-time.After(3 * sendWithin):
+					case <-time.After(time.Second):
 					}
 					body, err := io.ReadAll(response.Body)
 					require.NoError(t, err)

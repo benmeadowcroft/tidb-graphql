@@ -36,7 +36,15 @@ func (h *handler) mutate(ctx context.Context, w *responseWriter, run runFunc) {
 	}
 	logger := logging.FromContext(ctx)
 
+	if _, ok := timedOut(ctx); ok {
+		w.send(w.cancelled(ctx))
+		return
+	}
 	tx, err := h.Executor.BeginTx(ctx)
+	if _, ok := timedOut(ctx); ok && err != nil {
+		w.send(w.cancelled(ctx))
+		return
+	}
 	if err != nil {
 		logger.Error("failed to start mutation transaction", slog.String("error", err.Error()))
 		w.fail("failed to start transaction")
@@ -139,10 +147,6 @@ func (w *responseWriter) undone(ctx context.Context, mutation *resolver.Mutation
 // withoutData is the answer to an operation that ran, but of which nothing was saved.
 func (w *responseWriter) withoutData(errs []gqlerrors.FormattedError) answer {
 	return w.ran(&graphql.Result{Errors: errs})
-}
-
-func (w *responseWriter) cancelled(ctx context.Context) answer {
-	return w.withoutData(gqlerrors.FormatErrors(ctx.Err()))
 }
 
 func (w *responseWriter) unknownOutcome() answer {

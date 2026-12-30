@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"tidb-graphql/internal/gqlcost"
 
@@ -1135,24 +1136,28 @@ password=pass
 
 // The defaults in the code, the defaults file and the example are the same, and 0 is kept.
 func TestOperationLimitDefaults(t *testing.T) {
-	want := gqlcost.DefaultLimits()
-	limits := func(v *viper.Viper) gqlcost.Limits {
+	type all struct {
+		gqlcost.Limits
+		timeout time.Duration
+	}
+	want := all{gqlcost.DefaultLimits(), 10 * time.Second}
+	limits := func(v *viper.Viper) all {
 		var cfg Config
 		require.NoError(t, v.UnmarshalExact(&cfg, viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
 			mapstructure.StringToTimeDurationHookFunc(), stringToStringSliceHookFunc(",")))))
-		return gqlcost.Limits{MaxDepth: cfg.Server.GraphQLMaxDepth, MaxRows: cfg.Server.GraphQLMaxRows, MaxComplexity: cfg.Server.GraphQLMaxComplexity}
+		return all{gqlcost.Limits{MaxDepth: cfg.Server.GraphQLMaxDepth, MaxRows: cfg.Server.GraphQLMaxRows, MaxComplexity: cfg.Server.GraphQLMaxComplexity}, cfg.Server.GraphQLTimeout}
 	}
 	v := viper.New()
 	setDefaults(v)
 	assert.Equal(t, want, limits(v))
 
-	for _, name := range []string{"graphql_max_depth", "graphql_max_rows", "graphql_max_complexity"} {
+	for _, name := range []string{"graphql_max_depth", "graphql_max_rows", "graphql_max_complexity", "graphql_timeout"} {
 		t.Setenv("TIGQL_SERVER_"+strings.ToUpper(name), "0")
 	}
 	v.SetEnvPrefix("TIGQL")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
-	assert.Equal(t, gqlcost.Limits{}, limits(v))
+	assert.Equal(t, all{}, limits(v))
 
 	for _, file := range []string{"config/defaults.yaml", "tidb-graphql.yaml.example"} {
 		v := viper.New()

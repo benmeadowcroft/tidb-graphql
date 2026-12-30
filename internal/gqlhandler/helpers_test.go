@@ -140,6 +140,8 @@ func (r *oneRow) Scan(dest ...any) error {
 			*d = 1
 		case *sql.NullInt64:
 			*d = sql.NullInt64{Int64: 1, Valid: true}
+		case *sql.NullFloat64:
+			*d = sql.NullFloat64{Float64: 1, Valid: true}
 		default:
 			return fmt.Errorf("can't scan into %T", d)
 		}
@@ -179,15 +181,13 @@ func companySnapshot(t testing.TB, db dbexec.QueryExecutor) *fixedSnapshot {
 	return &fixedSnapshot{schema: &schema, costs: r.Costs(&schema)}
 }
 
-// fixedSnapshot always serves one schema, and counts how often it is asked.
+// fixedSnapshot always serves one schema.
 type fixedSnapshot struct {
 	schema *graphql.Schema
 	costs  *gqlcost.Schema
-	asked  int
 }
 
 func (f *fixedSnapshot) SelectSnapshot(context.Context) (schemarefresh.Selection, error) {
-	f.asked++
 	return schemarefresh.Selection{Snapshot: &schemarefresh.Snapshot{Schema: f.schema, Costs: f.costs}, Role: "viewer", Fingerprint: "fp"}, nil
 }
 

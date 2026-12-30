@@ -19,7 +19,7 @@ import (
 func TestTestEnv(t *testing.T) {
 	base := []string{"TIDB_HOST=wrong", "TIDB_USER_PREFIX=cloud", "TIGQL_DATABASE_DSN=bad", "TIGQL_SERVER_PORT=99", "UPDATE_SCHEMA_SNAPSHOT=1", "GOFLAGS=-run=none", "HOME=real", "GOENV=real", "GOCACHE=c", "GOMODCACHE=m", "PATH=p"}
 	got := testEnv(base, "tmp", "5555", "pw")
-	want := []string{"GOCACHE=c", "GOMODCACHE=m", "PATH=p", "HOME=tmp", "GOENV=off", "TIDB_HOST=127.0.0.1", "TIDB_PORT=5555", "TIDB_USER=root", "TIDB_PASSWORD=pw", "TIDB_DATABASE=test", "TIDB_TLS_MODE=false"}
+	want := []string{"GOCACHE=c", "GOMODCACHE=m", "PATH=p", "HOME=tmp", "GOENV=off", "TIDB_HOST=127.0.0.1", "TIDB_PORT=5555", "TIDB_USER=root", "TIDB_PASSWORD=pw", "TIDB_DATABASE=test", "TIDB_TLS_MODE=false", "TIDB_DISPOSABLE=true"}
 	if !slices.Equal(got, want) {
 		t.Errorf("test environment: %v", got)
 	}

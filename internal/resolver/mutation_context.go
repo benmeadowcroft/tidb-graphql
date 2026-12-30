@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 
 	"tidb-graphql/internal/dbexec"
@@ -20,6 +21,7 @@ type MutationContext struct {
 
 	mu        sync.Mutex
 	failures  map[string]map[string]interface{} // the typed error of each failed mutation, by its path
+	limits    []dbexec.LimitError
 	hasResult bool
 
 	undone string // if set, mutations only report that they were undone, with this message
@@ -40,13 +42,23 @@ func (mc *MutationContext) RecordResult() {
 	mc.hasResult = true
 }
 
-func (mc *MutationContext) recordFailure(path *graphql.ResponsePath, payload map[string]interface{}) {
+func (mc *MutationContext) recordFailure(path *graphql.ResponsePath, payload map[string]interface{}, cause error) {
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
+	if limit, ok := dbexec.AsLimitError(cause); ok {
+		mc.limits = append(mc.limits, limit)
+	}
 	if mc.failures == nil {
 		mc.failures = make(map[string]map[string]interface{})
 	}
 	mc.failures[mutationKey(path)] = payload
+}
+
+// LimitErrors returns the limits of the database that made a mutation fail. Its typed error doesn't say which it was.
+func (mc *MutationContext) LimitErrors() []dbexec.LimitError {
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+	return slices.Clone(mc.limits)
 }
 
 // Outcome reports whether any mutation failed, and whether any returned a result. Neither is true if none ran. If the

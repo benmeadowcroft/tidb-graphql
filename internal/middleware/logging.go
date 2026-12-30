@@ -87,6 +87,9 @@ type responseWriter struct {
 	written    bool
 }
 
+// Unwrap is for http.ResponseController.
+func (rw *responseWriter) Unwrap() http.ResponseWriter { return rw.ResponseWriter }
+
 func (rw *responseWriter) WriteHeader(statusCode int) {
 	if !rw.written {
 		rw.statusCode = statusCode

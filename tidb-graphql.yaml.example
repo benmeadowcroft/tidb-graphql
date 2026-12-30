@@ -71,6 +71,7 @@ database:
 # Server configuration
 server:
   port: 8080
+  graphql_timeout: 10s             # Longest time a GraphQL request can run (0 = unlimited)
   graphql_max_depth: 5             # Most levels of nested rows in an operation, plus one for columns (0 = unlimited)
   graphql_max_complexity: 250000   # Most fields an operation could return (0 = unlimited)
   graphql_max_rows: 100000         # Most rows an operation could return (0 = unlimited)
@@ -84,7 +85,7 @@ server:
 
   # HTTP server timeouts
   read_timeout: 15s            # HTTP server read timeout
-  write_timeout: 15s           # HTTP server write timeout
+  response_timeout: 15s        # Longest time to send a response (0 = unlimited)
   idle_timeout: 60s            # HTTP server idle timeout
   shutdown_timeout: 30s        # Graceful shutdown timeout
   health_check_timeout: 2s     # Health check timeout

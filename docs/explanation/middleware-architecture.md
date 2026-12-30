@@ -32,9 +32,11 @@ The handler takes each request through these steps, in a fixed order. A step tha
 10. For a mutation, commit the transaction if at least one mutation ran and everything worked. Otherwise roll it back.
 11. Send the response.
 
+The request's [time limit](../reference/endpoints.md#time-limit) starts after step 2. Steps 8 to 10 check it, but once a commit has started, only the commit decides the answer.
+
 A browser that asks for a page gets one after step 1. The URL is still read and the text of its query checked, but the query is only filled in, not run.
 
-The step that fails decides the HTTP status. Only a request that gets as far as running its operation has the status 200 and `data`. The exception is a cancelled request, which can have both without anyone knowing how much of it ran. One function writes every response, so the two always agree. See [HTTP endpoints](../reference/endpoints.md#responses).
+The step that fails decides the HTTP status. Only a request that gets as far as running its operation has the status 200 and `data`. The exception is a cancelled request, which can have `"data": null` whether or not it ran. One function writes every response, so the two always agree. See [HTTP endpoints](../reference/endpoints.md#responses).
 
 A mutation's response is sent last so that it can't say something was saved when it wasn't. If a mutation that worked is undone, the operation runs again after step 10 to build the response, without using the database. See [Mutation result design](mutation-design.md#one-transaction-for-each-request).
 

@@ -44,6 +44,7 @@ server:
   tls_mode: auto
   tls_auto_cert_dir: /tmp/tidb-graphql-tls
   port: 8080
+  graphql_timeout: 10s
   graphql_max_body_bytes: 4194304
   graphql_max_query_bytes: 262144
   graphql_max_selections: 5000

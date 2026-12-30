@@ -106,7 +106,7 @@ func acquireConnWithSession(ctx context.Context, db *sql.DB, ops ...sessionOp) (
 		}
 		cleanup, err := op(ctx, conn)
 		if err != nil {
-			return nil, errors.Join(err, reserved.cleanup(ctx))
+			return nil, withCleanupError(err, reserved.cleanup(ctx))
 		}
 		if cleanup != nil {
 			reserved.cleanups = append(reserved.cleanups, cleanup)
@@ -256,7 +256,7 @@ func (r *connAwareRows) Close() error {
 	if r.cleanup != nil {
 		cleanup := r.cleanup
 		r.cleanup = nil
-		err = errors.Join(err, cleanup())
+		err = withCleanupError(err, cleanup())
 	}
 	return err
 }

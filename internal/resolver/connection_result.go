@@ -163,13 +163,11 @@ func (r *Resolver) buildConnectionResult(ctx context.Context, rows []map[string]
 		rows = []map[string]interface{}{}
 	}
 	annotateRowsWithSnapshot(ctx, rows)
+	// totalCount and aggregate run later, but they still stop when the request does.
 	countCtx := ctx
 	if countCtx == nil {
 		countCtx = context.Background()
 	}
-	// totalCount is lazy, so it should not fail just because the caller's
-	// request context is canceled after rows have already been materialized.
-	countCtx = context.WithoutCancel(countCtx)
 
 	result := &connectionResult{
 		rows:          rows,

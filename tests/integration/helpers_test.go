@@ -345,7 +345,7 @@ func buildTestConfigFromEnv(port int, env []string) *config.Config {
 				VectorMaxTopK:      100,
 			},
 			ReadTimeout:        10 * time.Second,
-			WriteTimeout:       10 * time.Second,
+			ResponseTimeout:    10 * time.Second,
 			IdleTimeout:        30 * time.Second,
 			ShutdownTimeout:    30 * time.Second,
 			HealthCheckTimeout: 5 * time.Second,

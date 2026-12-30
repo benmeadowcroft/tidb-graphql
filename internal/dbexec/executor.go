@@ -5,7 +5,6 @@ package dbexec
 import (
 	"context"
 	"database/sql"
-	"errors"
 )
 
 // Rows abstracts sql.Rows to allow wrapped cleanup behavior.
@@ -63,7 +62,7 @@ func (e *StandardExecutor) queryContextWithSnapshot(ctx context.Context, query s
 
 	rows, err := reserved.conn.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, errors.Join(err, reserved.cleanup(ctx))
+		return nil, withCleanupError(err, reserved.cleanup(ctx))
 	}
 	return &connAwareRows{
 		Rows: rows,

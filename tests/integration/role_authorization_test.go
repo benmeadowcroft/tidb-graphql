@@ -43,6 +43,31 @@ type graphQLResponse struct {
 	} `json:"errors"`
 }
 
+// A GraphQL request changes its write deadline, so signing in has to allow it.
+func TestSignInAllowsWriteDeadlines(t *testing.T) {
+	privateKey, publicPath := generateKeypair(t)
+	jwksServer := newJWKSServer(t, publicPath, "test-key")
+	defer jwksServer.Close()
+	signIn, err := middleware.OIDCAuthMiddleware(middleware.OIDCAuthConfig{
+		Enabled: true, IssuerURL: jwksServer.URL, Audience: "tidb-graphql", CAFile: writeOIDCTestCAFile(t, jwksServer), ClockSkew: time.Minute,
+	}, nil)
+	require.NoError(t, err)
+	deadline := make(chan error, 1)
+	server := httptest.NewServer(signIn(middleware.DBRoleMiddleware("db_role", []string{"viewer"})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		deadline <- http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}))))
+	defer server.Close()
+
+	r, err := http.NewRequest(http.MethodPost, server.URL, nil)
+	require.NoError(t, err)
+	r.Header.Set("Authorization", "Bearer "+mintTokenWithRole(t, privateKey, jwksServer.URL, "tidb-graphql", "test-key", time.Now().Add(time.Hour), "viewer"))
+	response, err := server.Client().Do(r)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.NoError(t, <-deadline)
+}
+
 func TestRoleAuthorization(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")

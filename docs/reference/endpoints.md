@@ -30,7 +30,7 @@ Responses follow the [GraphQL over HTTP specification](https://http-spec.graphql
 | 415 | The body's `Content-Type` is missing or isn't supported. |
 | 422 | The request can be read but is refused: there is no query, the query is invalid or over a limit, or a variable has the wrong value. |
 
-- A response has `data` only if the operation ran. It is `null` if a required field failed. A cancelled request can also have `"data": null`, whether or not it ran.
+- A response has `data` only if the operation ran. It is `null` if a required field failed. A request that is cancelled or [takes too long](#time-limit) can also have `"data": null`, whether or not it ran.
 - For a response with both `data` and `errors` the specification recommends the status 294, which is new. This server uses 200.
 - For 400, 405, 413, 415 and 422 the body has GraphQL `errors` that say what is wrong. Some have a code in `errors[0].extensions.code`.
 - Signing in, roles, rate limits and a schema that isn't ready have their own statuses, such as 401, 403, 429 and 503. Those don't always have a GraphQL body.
@@ -116,6 +116,47 @@ For example, this has a depth of 3 (`orders`, `orderItems`, `quantity`). It coul
 - Lists use the server's page size when `first` and `last` are left out, so ask for smaller pages to bring a query under a limit.
 
 Queries about the schema itself (`__schema` and `__type`) don't count towards these limits. They have their own, which can't be changed or turned off: twice what the standard introspection query returns for that schema. Its error gives only the limit.
+
+### Time limit
+
+A request can run for `server.graphql_timeout`, which is 10 seconds by default, once its body has been read. If it is still running then, the server stops waiting for it, and the response is HTTP 200 with no data:
+
+```json
+{
+  "data": null,
+  "errors": [
+    {
+      "message": "the request took longer than the limit of 10s",
+      "locations": [],
+      "extensions": { "code": "REQUEST_TIMEOUT" }
+    }
+  ]
+}
+```
+
+- It covers waiting for a database connection and every statement that the request sends. There is never part of the data. A query that had already finished without errors is answered normally.
+- It stops work in the database, not in the server's memory. That is bounded by the [request](#request-limits) and [operation](#operation-limits) limits.
+- For a mutation, `REQUEST_TIMEOUT` means that nothing was saved. If the time runs out during the commit, the response depends on how the commit ends: the normal one if it works, `REQUEST_TIMEOUT` if it is refused, or `COMMIT_OUTCOME_UNKNOWN` if the server can't find out.
+- A statement can go on in the database after the response. TiDB has a limit for each `SELECT` and each wait for a lock, 1 second longer than the request's and counted from when that statement started. So one that started just before the time ran out can go on for that long again. TiDB doesn't stop a write that is already running.
+- If one read or write on a database connection stalls for 5 seconds more than the limit, the connection fails. That can also happen when connecting, when resetting a session, and when committing.
+- Sending the response has its own limit, `server.response_timeout`, which starts when the response is ready. A client that reads too slowly loses the connection, or over HTTP/2 only that response.
+- There is no exact limit on how long a client can wait for a response, because the server waits for a commit, rollback or session reset to end. With the default settings it is normally up to 10 seconds, and 15 more if one of those stalls. Allow for that in `server.shutdown_timeout`, and in the time limits of clients and proxies.
+- A response can still be lost, for example if the network fails. No response never means that nothing was saved.
+
+### Limits in the database
+
+TiDB has limits of its own. When one of them stops a query, the error has one of these codes, whatever `server.graphql_timeout` is:
+
+| Code | Message | What it means |
+|---|---|---|
+| `DATABASE_LIMIT_EXCEEDED` | `the database stopped this because it reached a limit` | It took too long or used too much memory. The same request will probably fail again, so ask for less |
+| `DATABASE_BUSY` | `the database is too busy, so try again later` | It waited too long for a lock, or the database had no capacity to spare |
+
+- As with any error in a field, other fields can still have data. If the field can't be null, as lists can't, its parent is null instead.
+- A mutation that fails this way returns an `InternalError` with the same message. That type has no code. That includes reading back the row that it changed. If a field of that row fails instead, such as a related row or list, the response has the error above and `"data": null`. In every case nothing was saved.
+- The server's log has TiDB's error number. TiDB can sometimes report a limit as its general error 1105, which isn't recognised.
+
+See [Limit database use](../how-to/limit-database-use.md) to set these limits for the server's account.
 
 ### Errors in a query
 

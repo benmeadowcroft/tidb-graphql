@@ -3,6 +3,8 @@ package serverapp
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -25,7 +27,7 @@ import (
 	"tidb-graphql/internal/tlscert"
 
 	"github.com/XSAM/otelsql"
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -169,18 +171,49 @@ func initTracing(cfg *config.Config, logger *logging.Logger) (*observability.Tra
 	return tracerProvider, nil
 }
 
-func connectDB(cfg *config.Config, logger *logging.Logger) (*sql.DB, interface{ Unregister() error }, error) {
-	var db *sql.DB
-	var dbStatsReg interface{ Unregister() error }
+const schemaPoolSize = 2
 
-	// Register custom TLS configuration if needed (for verify-ca/verify-full modes)
-	if err := cfg.Database.RegisterTLS(); err != nil {
-		return nil, nil, fmt.Errorf("failed to register database TLS config: %w", err)
-	}
+// databases are the two connection pools. They use the same account.
+type databases struct {
+	// requests serves GraphQL requests, health checks and startup checks. Its connections have the request time limit.
+	requests *sql.DB
+	// schema is for reading schemas, which can take longer than a request should.
+	schema *sql.DB
+	// statsReg is for the metrics of requests. It may be nil.
+	statsReg interface{ Unregister() error }
+}
 
+func (d *databases) close() error {
+	return errors.Join(d.requests.Close(), d.schema.Close())
+}
+
+// newConnectors returns how to connect each pool. Only requests are limited.
+func newConnectors(cfg *config.Config) (requests, schema driver.Connector, err error) {
 	dsn := cfg.Database.DSN()
 	if cfg.Server.Auth.DBRoleEnabled {
 		dsn = cfg.Database.DSNWithoutDatabase()
+	}
+	driverConfig, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, nil, err
+	}
+	requests, err = config.NewRequestConnector(driverConfig, cfg.Server.GraphQLTimeout)
+	if err != nil {
+		return nil, nil, err
+	}
+	schema, err = mysql.NewConnector(driverConfig)
+	return requests, schema, err
+}
+
+func connectDB(cfg *config.Config, logger *logging.Logger) (*databases, error) {
+	// Register custom TLS configuration if needed (for verify-ca/verify-full modes)
+	if err := cfg.Database.RegisterTLS(); err != nil {
+		return nil, fmt.Errorf("failed to register database TLS config: %w", err)
+	}
+
+	requestConnector, schemaConnector, err := newConnectors(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	if cfg.Observability.MetricsEnabled || cfg.Observability.TracingEnabled {
@@ -201,14 +234,9 @@ func connectDB(cfg *config.Config, logger *logging.Logger) (*sql.DB, interface{ 
 			logger.Warn("SQLCommenter requires tracing to be enabled - skipping SQLCommenter")
 		}
 
-		var err error
-		db, err = otelsql.Open("mysql", dsn, opts...)
-		if err != nil {
-			return nil, nil, err
-		}
-
+		dbs := &databases{requests: otelsql.OpenDB(requestConnector, opts...), schema: otelsql.OpenDB(schemaConnector, opts...)}
 		if cfg.Observability.MetricsEnabled {
-			dbStatsReg, err = otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(semconv.DBSystemMySQL))
+			dbs.statsReg, err = otelsql.RegisterDBStatsMetrics(dbs.requests, otelsql.WithAttributes(semconv.DBSystemMySQL))
 			if err != nil {
 				logger.Warn("failed to register DB stats metrics", slog.String("error", err.Error()))
 			}
@@ -219,23 +247,24 @@ func connectDB(cfg *config.Config, logger *logging.Logger) (*sql.DB, interface{ 
 			slog.Bool("tracing", cfg.Observability.TracingEnabled),
 			slog.Bool("sqlcommenter", cfg.Observability.SQLCommenterEnabled && cfg.Observability.TracingEnabled),
 		)
-		return db, dbStatsReg, nil
+		return dbs, nil
 	}
 
-	db, err := sql.Open("mysql", dsn)
-	if err != nil {
-		return nil, nil, err
-	}
-	return db, nil, nil
+	return &databases{requests: sql.OpenDB(requestConnector), schema: sql.OpenDB(schemaConnector)}, nil
 }
 
-func configureDatabase(ctx context.Context, cfg *config.Config, logger *logging.Logger, db *sql.DB, effectiveDatabase string, databases []string, databaseSource string, dsnPresent bool) error {
+func configureDatabase(ctx context.Context, cfg *config.Config, logger *logging.Logger, dbs *databases, effectiveDatabase string, databases []string, databaseSource string, dsnPresent bool) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	db := dbs.requests
 	db.SetMaxOpenConns(cfg.Database.Pool.MaxOpen)
 	db.SetMaxIdleConns(cfg.Database.Pool.MaxIdle)
 	db.SetConnMaxLifetime(cfg.Database.Pool.MaxLifetime)
+	// A refresh uses one connection at a time, so a manual one can overlap a scheduled one.
+	dbs.schema.SetMaxOpenConns(schemaPoolSize)
+	dbs.schema.SetMaxIdleConns(1)
+	dbs.schema.SetConnMaxLifetime(cfg.Database.Pool.MaxLifetime)
 
 	if err := waitForDatabase(ctx, cfg, logger, db, databases); err != nil {
 		return err
@@ -547,7 +576,9 @@ func buildGraphQLHandler(cfg *config.Config, logger *logging.Logger, manager *sc
 			MaxRows:       cfg.Server.GraphQLMaxRows,
 			MaxComplexity: cfg.Server.GraphQLMaxComplexity,
 		},
-		GraphiQL: cfg.Server.GraphiQLEnabled,
+		Timeout:         cfg.Server.GraphQLTimeout,
+		ResponseTimeout: cfg.Server.ResponseTimeout,
+		GraphiQL:        cfg.Server.GraphiQLEnabled,
 	})
 
 	// Middleware order: OIDC auth runs outermost, then DB role extraction.
@@ -685,7 +716,7 @@ func buildServer(cfg *config.Config, logger *logging.Logger, handler http.Handle
 		Addr:         serverAddr,
 		Handler:      handler,
 		ReadTimeout:  cfg.Server.ReadTimeout,
-		WriteTimeout: cfg.Server.WriteTimeout,
+		WriteTimeout: cfg.Server.ResponseTimeout,
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
 
@@ -749,6 +780,7 @@ func startServer(cfg *config.Config, logger *logging.Logger, srv *http.Server, s
 			slog.Int("graphql_max_selections", cfg.Server.GraphQLMaxSelections),
 			slog.Int("graphql_max_depth", cfg.Server.GraphQLMaxDepth),
 			slog.Int("graphql_max_rows", cfg.Server.GraphQLMaxRows),
+			slog.Duration("graphql_timeout", cfg.Server.GraphQLTimeout),
 			slog.Int("graphql_max_complexity", cfg.Server.GraphQLMaxComplexity),
 			slog.String("log_level", cfg.Observability.Logging.Level),
 			slog.String("log_format", cfg.Observability.Logging.Format),

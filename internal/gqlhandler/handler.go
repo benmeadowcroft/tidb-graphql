@@ -5,12 +5,16 @@ package gqlhandler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"sync"
+	"time"
 
 	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/gqlvalidate"
+	"tidb-graphql/internal/logging"
 	"tidb-graphql/internal/observability"
 	"tidb-graphql/internal/resolver"
 	"tidb-graphql/internal/schemarefresh"
@@ -37,16 +41,24 @@ type Config struct {
 	// Limits are on the size of a request, and CostLimits on what it asks for.
 	Limits     gqlrequest.Limits
 	CostLimits gqlcost.Limits
+	// Timeout is how long a request can run once its body has been read, or 0 for no limit.
+	Timeout time.Duration
+	// ResponseTimeout is how long sending the answer can take after that, or 0 for no limit. If Timeout is 0, the server's
+	// own deadline applies instead.
+	ResponseTimeout time.Duration
 
 	// GraphiQL shows GraphiQL in a browser, instead of Playground.
 	GraphiQL bool
 }
 
-type handler struct{ Config }
+type handler struct {
+	Config
+	noDeadline sync.Once // for a warning
+}
 
 // New returns the handler for the GraphQL endpoint. Authentication must already have run.
 func New(config Config) http.Handler {
-	return &handler{config}
+	return &handler{Config: config}
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +86,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { observed.finish(response.hasErrors || !finished) }()
 
 	env, refused := gqlrequest.Decode(w, r, h.MaxBodyBytes)
+	ctx, cancel := withTimeout(ctx, h.Timeout)
+	defer cancel()
+	if h.Timeout > 0 {
+		if err := response.liftDeadline(h.ResponseTimeout); err != nil {
+			h.noDeadline.Do(func() {
+				logging.FromContext(ctx).Warn("can't change the write deadline, so slow requests can lose their answer", slog.String("error", err.Error()))
+			})
+		}
+		defer response.startDeadline() // in case nothing was sent
+	}
 	analysis := &gqlrequest.Analysis{Rejected: refused}
 	if refused == nil {
 		analysis = gqlrequest.AnalyzeEnvelope(env, h.Limits)
@@ -108,9 +130,14 @@ func (h *handler) respond(ctx context.Context, w *responseWriter, snapshot *sche
 	run := func(ctx context.Context) *graphql.Result {
 		result := execute(ctx, snapshot.Schema, request)
 		locator.Fix(result.Errors)
+		explainLimits(ctx, result)
 		return result
 	}
 	if request.OperationType != ast.OperationTypeMutation {
+		if _, ok := timedOut(ctx); ok {
+			w.send(w.cancelled(ctx))
+			return
+		}
 		w.send(w.result(ctx, run(ctx)))
 		return
 	}

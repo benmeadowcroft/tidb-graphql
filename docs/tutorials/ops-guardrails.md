@@ -25,7 +25,18 @@ server:
 
 They count everything in an operation before any of it runs. See [operation limits](../reference/endpoints.md#operation-limits) for what counts.
 
-## 3) Rate limit the API
+## 3) Limit how long a request can run
+
+This is on by default too:
+
+```yaml
+server:
+  graphql_timeout: 10s
+```
+
+A client whose request takes longer gets an error, and the query is stopped. See [time limit](../reference/endpoints.md#time-limit). TiDB can also limit the server's account. See [Limit database use](../how-to/limit-database-use.md).
+
+## 4) Rate limit the API
 
 ```yaml
 server:
@@ -36,7 +47,7 @@ server:
 
 This applies globally to all endpoints.
 
-## 4) Enable CORS (only if needed)
+## 5) Enable CORS (only if needed)
 
 ```yaml
 server:
@@ -50,7 +61,7 @@ server:
 
 If you can solve CORS at the edge, that is usually cleaner.
 
-## 5) Graceful shutdown
+## 6) Graceful shutdown
 
 The server already handles SIGTERM/SIGINT. The point here is not to configure it, but to remember it exists when you wire it into orchestration.
 

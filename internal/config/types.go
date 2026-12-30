@@ -201,6 +201,7 @@ type ServerConfig struct {
 	GraphQLMaxComplexity     int           `mapstructure:"graphql_max_complexity"`
 	GraphQLMaxRows           int           `mapstructure:"graphql_max_rows"`
 	GraphQLDefaultLimit      int           `mapstructure:"graphql_default_limit"`
+	GraphQLTimeout           time.Duration `mapstructure:"graphql_timeout"`
 	SchemaRefreshMinInterval time.Duration `mapstructure:"schema_refresh_min_interval"`
 	SchemaRefreshMaxInterval time.Duration `mapstructure:"schema_refresh_max_interval"`
 	GraphiQLEnabled          bool          `mapstructure:"graphiql_enabled"`
@@ -218,10 +219,12 @@ type ServerConfig struct {
 	CORSAllowCredentials     bool          `mapstructure:"cors_allow_credentials"`
 	CORSMaxAge               int           `mapstructure:"cors_max_age"`
 	ReadTimeout              time.Duration `mapstructure:"read_timeout"`
-	WriteTimeout             time.Duration `mapstructure:"write_timeout"`
-	IdleTimeout              time.Duration `mapstructure:"idle_timeout"`
-	ShutdownTimeout          time.Duration `mapstructure:"shutdown_timeout"`
-	HealthCheckTimeout       time.Duration `mapstructure:"health_check_timeout"`
+	ResponseTimeout          time.Duration `mapstructure:"response_timeout"`
+	// OldWriteTimeout is set if the configuration uses the old name of ResponseTimeout, which already has its value.
+	OldWriteTimeout    *time.Duration `mapstructure:"write_timeout"`
+	IdleTimeout        time.Duration  `mapstructure:"idle_timeout"`
+	ShutdownTimeout    time.Duration  `mapstructure:"shutdown_timeout"`
+	HealthCheckTimeout time.Duration  `mapstructure:"health_check_timeout"`
 
 	// TLS Configuration
 	TLSMode        string `mapstructure:"tls_mode"`          // "off", "auto", or "file" (default: "off")

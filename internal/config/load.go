@@ -70,6 +70,9 @@ func Load() (*Config, error) {
 
 	// --- Flags binding (highest normal priority) ---
 	bindChangedFlagsToViper(v)
+	if err := applyOldName(v, pflag.CommandLine, writeTimeoutKey, responseTimeoutKey); err != nil {
+		return nil, err
+	}
 	databaseNameExplicit := databaseNameExplicitlyConfigured(v)
 	databasesConfigured := databasesExplicitlyConfigured(v)
 	if err := validateSingleStdinFileSource(v); err != nil {
@@ -177,6 +180,17 @@ func Load() (*Config, error) {
 	}
 
 	// --- Unmarshal (strict) ---
+	cfg, err := unmarshal(v)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Database.normalizeSchemaEntries()
+
+	return cfg, nil
+}
+
+// unmarshal is strict: it refuses a key that isn't a setting.
+func unmarshal(v *viper.Viper) (*Config, error) {
 	var cfg Config
 	if err := v.UnmarshalExact(
 		&cfg,
@@ -189,8 +203,6 @@ func Load() (*Config, error) {
 	); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
-	cfg.Database.normalizeSchemaEntries()
-
 	return &cfg, nil
 }
 
@@ -268,6 +280,7 @@ func defineFlags() {
 		pflag.Int("server.graphql_max_selections", 0, "Maximum fields and fragments selected in a GraphQL request")
 		pflag.Int("server.graphql_max_depth", 0, "Maximum depth of a GraphQL operation (0 = unlimited)")
 		pflag.Int("server.graphql_max_complexity", 0, "Maximum estimated fields in a GraphQL response (0 = unlimited)")
+		pflag.Duration("server.graphql_timeout", 0, "Longest time a GraphQL request can run (0 = unlimited)")
 		pflag.Int("server.graphql_max_rows", 0, "Maximum estimated rows a GraphQL operation returns (0 = unlimited)")
 		pflag.Int("server.graphql_default_limit", 0, "Default page size for GraphQL connection collection queries")
 		pflag.Bool("server.search.vector_require_index", false, "Require vector-search-capable indexes before exposing vector search fields")
@@ -300,7 +313,8 @@ func defineFlags() {
 		pflag.Bool("server.cors_allow_credentials", false, "Allow credentials in CORS requests")
 		pflag.Int("server.cors_max_age", 0, "CORS preflight cache duration (seconds)")
 		pflag.Duration("server.read_timeout", 0, "HTTP server read timeout")
-		pflag.Duration("server.write_timeout", 0, "HTTP server write timeout")
+		pflag.Duration("server.response_timeout", 0, "How long sending a response can take, including the work for it unless it is a GraphQL request")
+		pflag.Duration("server.write_timeout", 0, "The old name of server.response_timeout")
 		pflag.Duration("server.idle_timeout", 0, "HTTP server idle timeout")
 		pflag.Duration("server.shutdown_timeout", 0, "HTTP server graceful shutdown timeout")
 		pflag.Duration("server.health_check_timeout", 0, "Health check timeout")
@@ -399,6 +413,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.graphql_max_selections", gqlrequest.DefaultMaxSelections)
 	v.SetDefault("server.graphql_max_depth", gqlcost.DefaultMaxDepth)
 	v.SetDefault("server.graphql_max_complexity", gqlcost.DefaultMaxComplexity)
+	v.SetDefault("server.graphql_timeout", 10*time.Second)
 	v.SetDefault("server.graphql_max_rows", gqlcost.DefaultMaxRows)
 	v.SetDefault("server.graphql_default_limit", 100)
 	v.SetDefault("server.search.vector_require_index", true)
@@ -431,7 +446,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.cors_allow_credentials", false)
 	v.SetDefault("server.cors_max_age", 86400)
 	v.SetDefault("server.read_timeout", 15*time.Second)
-	v.SetDefault("server.write_timeout", 15*time.Second)
+	v.SetDefault("server.response_timeout", 15*time.Second)
 	v.SetDefault("server.idle_timeout", 60*time.Second)
 	v.SetDefault("server.shutdown_timeout", 30*time.Second)
 	v.SetDefault("server.health_check_timeout", 2*time.Second)

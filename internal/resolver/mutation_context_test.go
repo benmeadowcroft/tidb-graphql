@@ -27,13 +27,13 @@ func TestMutationContextOutcome(t *testing.T) {
 	assert.False(t, mc.IsUndone())
 
 	mc.RecordResult()
-	mc.recordFailure(path("b"), conflict)
+	mc.recordFailure(path("b"), conflict, nil)
 	failed, hasResult = mc.Outcome()
 	assert.True(t, failed)
 	assert.True(t, hasResult)
 
 	undone := mc.Undone("undone")
-	mc.recordFailure(path("a"), conflict) // too late to matter
+	mc.recordFailure(path("a"), conflict, nil) // too late to matter
 	assert.True(t, undone.IsUndone())
 	assert.Nil(t, undone.Tx())
 

@@ -504,6 +504,27 @@ func (s *ServerConfig) validate(result *ValidationResult) {
 			Message: "graphql_max_complexity cannot be negative",
 		})
 	}
+	switch {
+	case s.GraphQLTimeout < 0:
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.graphql_timeout",
+			Message: "graphql_timeout cannot be negative",
+			Hint:    "use 0 for no limit",
+		})
+	case s.GraphQLTimeout > MaxGraphQLTimeout:
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.graphql_timeout",
+			Message: fmt.Sprintf("graphql_timeout cannot be more than %s", MaxGraphQLTimeout),
+			Hint:    "use 0 for no limit",
+		})
+	}
+	if s.OldWriteTimeout != nil {
+		result.Warnings = append(result.Warnings, ValidationWarning{
+			Field:   writeTimeoutKey,
+			Message: "write_timeout is the old name of response_timeout",
+			Hint:    "use " + responseTimeoutKey + ", TIGQL_SERVER_RESPONSE_TIMEOUT or --" + responseTimeoutKey + ", and see if graphql_timeout is the one you need",
+		})
+	}
 	if s.GraphQLMaxRows < 0 {
 		result.Errors = append(result.Errors, ValidationError{
 			Field:   "server.graphql_max_rows",

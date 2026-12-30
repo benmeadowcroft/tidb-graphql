@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/gqlvalidate"
@@ -18,6 +19,31 @@ type responseWriter struct {
 	http.ResponseWriter
 	resultType, refusalType string
 	hasErrors               bool
+
+	lifted      bool // there is no write deadline until something is sent
+	sendTimeout time.Duration
+}
+
+// liftDeadline removes the deadline for writing until there is an answer, which then has sendTimeout to be sent. The
+// server's own deadline started before the request ran, so it could end before there is anything to send.
+func (w *responseWriter) liftDeadline(sendTimeout time.Duration) error {
+	if err := http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Time{}); err != nil {
+		return err
+	}
+	w.lifted, w.sendTimeout = true, sendTimeout
+	return nil
+}
+
+// startDeadline must be called before anything is sent. It does nothing if the deadline wasn't lifted.
+func (w *responseWriter) startDeadline() {
+	if !w.lifted {
+		return
+	}
+	w.lifted = false
+	if w.sendTimeout > 0 {
+		// This worked when it was lifted, so an error means that the connection is gone.
+		_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(w.sendTimeout))
+	}
 }
 
 // answer is a response that hasn't been sent.
@@ -45,8 +71,12 @@ func (w *responseWriter) invalid(status int, errs []gqlerrors.FormattedError) an
 	}{errs}, true}
 }
 
-// result is the answer to a request that was given to graphql-go to run.
+// result is the answer to a query that was given to graphql-go to run. If it finished without errors, it doesn't matter
+// that its time has run out since.
 func (w *responseWriter) result(ctx context.Context, result *graphql.Result) answer {
+	if _, ok := timedOut(ctx); ok && result.HasErrors() {
+		return w.cancelled(ctx)
+	}
 	if ctx.Err() == nil && neverRan(result) {
 		return w.invalid(http.StatusUnprocessableEntity, result.Errors)
 	}
@@ -87,6 +117,7 @@ func (w *responseWriter) send(a answer) {
 func (w *responseWriter) sendEncoded(a answer, body []byte) {
 	w.hasErrors = a.hasErrors
 	w.Header().Set("Content-Type", a.mediaType+"; charset=utf-8")
+	w.startDeadline()
 	w.WriteHeader(a.status)
 	_, _ = w.Write(body)
 }
@@ -94,5 +125,6 @@ func (w *responseWriter) sendEncoded(a answer, body []byte) {
 // fail answers a request when the server can't produce a GraphQL response.
 func (w *responseWriter) fail(message string) {
 	w.hasErrors = true
+	w.startDeadline()
 	http.Error(w, message, http.StatusInternalServerError)
 }

@@ -137,7 +137,7 @@ func TestInitFailure_DoesNotMarkInitialized(t *testing.T) {
 				VectorMaxTopK:      10,
 			},
 			ReadTimeout:        time.Second,
-			WriteTimeout:       time.Second,
+			ResponseTimeout:    time.Second,
 			IdleTimeout:        time.Second,
 			ShutdownTimeout:    time.Second,
 			HealthCheckTimeout: time.Second,

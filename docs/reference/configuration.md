@@ -163,7 +163,7 @@ Configure TLS for secure database connections, including client certificate auth
 
 ### Connection pool
 
-- `database.pool.max_open` (int, default: `25`) — Maximum open database connections
+- `database.pool.max_open` (int, default: `25`) — Maximum open database connections for requests. Schema refreshes use up to 2 more
 - `database.pool.max_idle` (int, default: `5`) — Maximum idle connections in pool
 - `database.pool.max_lifetime` (duration, default: `5m`) — Connection max lifetime
 
@@ -264,6 +264,7 @@ database:
 ## server
 
 - `server.port` (int, default: `8080`)
+- `server.graphql_timeout` (duration, default: `10s`, maximum: `1h`; `0` = unlimited) - longest time to wait for a GraphQL request to run, after its body has been read. See [time limit](endpoints.md#time-limit)
 - `server.graphql_max_body_bytes` (int, default: `4194304`) - largest `/graphql` request body, including variables
 - `server.graphql_max_query_bytes` (int, default and maximum: `262144`) - longest query text. Variables don't count, so send large values in them
 - `server.graphql_max_selections` (int, default: `5000`) - most fields, inline fragments and fragment spreads in a request. A fragment counts again everywhere it is used, and every operation in the request counts
@@ -276,13 +277,36 @@ database:
 - `server.schema_refresh_min_interval` (duration, default: `30s`)
 - `server.schema_refresh_max_interval` (duration, default: `5m`)
 - `server.read_timeout` (duration, default: `15s`)
-- `server.write_timeout` (duration, default: `15s`)
+- `server.response_timeout` (duration, default: `15s`; `0` = unlimited) - longest time to send a response. See below
 - `server.idle_timeout` (duration, default: `60s`)
 - `server.shutdown_timeout` (duration, default: `30s`)
 - `server.health_check_timeout` (duration, default: `2s`)
 - `server.graphiql_enabled` (bool, default: `false`)
 
 `graphql_max_body_bytes`, `graphql_max_query_bytes` and `graphql_max_selections` are checked before a query is validated, must be greater than zero and can't be turned off. See [request limits](endpoints.md#request-limits). The next three limit what an operation asks for. See [operation limits](endpoints.md#operation-limits).
+
+`graphql_timeout` also sets limits on the database connections that serve requests:
+
+| Limit | Value | For |
+|---|---|---|
+| `max_execution_time` | 1 second longer, rounded up to a millisecond | A `SELECT` |
+| `innodb_lock_wait_timeout` | 1 second longer, rounded up to a second, and at most 3,600 seconds | Waiting for a row lock |
+| `readTimeout` and `writeTimeout` | 5 seconds longer | One read or write on a connection that has stopped answering |
+
+- The strictest limit wins. A lower one in TiDB or in your DSN is kept, and a higher one is not. To allow more, raise `graphql_timeout`.
+- The server sets the first two itself on each new connection, after everything in the DSN, so nothing in a DSN can raise them. That costs one round trip for each connection, not for each request. If they can't be set, the connection isn't used, and the server doesn't start.
+- In a DSN, `max_execution_time` is in milliseconds and `innodb_lock_wait_timeout` is in seconds.
+- With `0`, the server adds none of these.
+- A proxy between the server and TiDB must keep session settings, as it must for roles and `@asOf`.
+
+`response_timeout` is for clients that read too slowly. It closes the connection without an error, or over HTTP/2 only that request's stream:
+
+- For a GraphQL request, it starts when the response is ready, so it doesn't count the time that the request ran. It doesn't have to be longer than `graphql_timeout`.
+- For other endpoints, the GraphiQL page, and GraphQL requests when `graphql_timeout` is `0`, it starts when the request's headers have been read, so it includes the work. It doesn't stop the work.
+- Over HTTP/2, a GraphQL request also fails if signing in and reading its body take longer than this in total.
+- Its old name is `write_timeout`, which still works, with a warning at startup. The server doesn't start if both names are in the same place, such as the configuration file. If you raised it to allow slow queries, set `graphql_timeout` instead.
+
+See [time limit](endpoints.md#time-limit) for what clients get, and [Limit database use](../how-to/limit-database-use.md) for limits that TiDB enforces itself.
 
 Authentication (under `server.auth`):
 - `server.auth.oidc_enabled` (bool, default: `false`)

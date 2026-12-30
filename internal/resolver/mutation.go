@@ -1205,7 +1205,11 @@ func mutationErrToPayload(err error) map[string]interface{} {
 func mutationErrToPayloadAndTelemetry(err error) (map[string]interface{}, mutationResultTelemetry) {
 	var me *mutationError
 	if !errors.As(err, &me) {
-		return mutationErrorPayload("InternalError", "internal server error", nil), mutationExecutionErrorTelemetry()
+		message := "internal server error"
+		if limit, ok := dbexec.AsLimitError(err); ok {
+			message = limit.Message
+		}
+		return mutationErrorPayload("InternalError", message, nil), mutationExecutionErrorTelemetry()
 	}
 	switch me.code {
 	case "invalid_input":
@@ -1236,7 +1240,7 @@ func withMutationContextUnion(fn func(p graphql.ResolveParams, mc *MutationConte
 		result, err := fn(p, mc)
 		if err != nil {
 			payload := mutationErrToPayload(err)
-			mc.recordFailure(p.Info.Path, payload)
+			mc.recordFailure(p.Info.Path, payload, err)
 			return payload, nil
 		}
 		mc.RecordResult()

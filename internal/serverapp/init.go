@@ -2,7 +2,6 @@ package serverapp
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 
@@ -82,11 +81,10 @@ func (a *App) Init(ctx context.Context) error {
 		slog.Bool("dsn_present", a.dsnPresent),
 	)
 
-	var db *sql.DB
-	var dbStatsReg interface{ Unregister() error }
+	var dbs *databases
 	if err := runStartupPhase(startupCtx, startupSpanDBConnect, func(context.Context) error {
 		var connectErr error
-		db, dbStatsReg, connectErr = connectDB(a.cfg, a.logger)
+		dbs, connectErr = connectDB(a.cfg, a.logger)
 		if connectErr != nil {
 			return fmt.Errorf("failed to connect to database: %w", connectErr)
 		}
@@ -95,16 +93,17 @@ func (a *App) Init(ctx context.Context) error {
 		return err
 	}
 	cleanup.push("database", func(_ context.Context) error {
-		if dbStatsReg != nil {
-			if err := dbStatsReg.Unregister(); err != nil {
+		if dbs.statsReg != nil {
+			if err := dbs.statsReg.Unregister(); err != nil {
 				a.logger.Warn("failed to unregister DB stats metrics", slog.String("error", err.Error()))
 			}
 		}
-		return db.Close()
+		return dbs.close()
 	})
+	db := dbs.requests
 
 	if err := runStartupPhase(startupCtx, startupSpanDBVerify, func(phaseCtx context.Context) error {
-		if verifyErr := configureDatabase(phaseCtx, a.cfg, a.logger, db, a.effectiveDatabase, a.cfg.Database.SchemaDatabaseNames(), a.databaseSource, a.dsnPresent); verifyErr != nil {
+		if verifyErr := configureDatabase(phaseCtx, a.cfg, a.logger, dbs, a.effectiveDatabase, a.cfg.Database.SchemaDatabaseNames(), a.databaseSource, a.dsnPresent); verifyErr != nil {
 			return fmt.Errorf("failed to verify database connection: %w", verifyErr)
 		}
 		return nil
@@ -149,7 +148,7 @@ func (a *App) Init(ctx context.Context) error {
 	}
 
 	queryExecutor := buildQueryExecutor(a.cfg, db, availableRoles, a.effectiveDatabase)
-	manager, schemaCancel, err := startSchemaManager(startupCtx, a.cfg, a.logger, db, schemaRefreshMetrics, queryExecutor, a.effectiveDatabase, availableRoles)
+	manager, schemaCancel, err := startSchemaManager(startupCtx, a.cfg, a.logger, dbs.schema, schemaRefreshMetrics, queryExecutor, a.effectiveDatabase, availableRoles)
 	if err != nil {
 		return fmt.Errorf("failed to initialize schema refresh manager: %w", err)
 	}
@@ -192,7 +191,7 @@ func (a *App) Init(ctx context.Context) error {
 	a.securityMetrics = securityMetrics
 	a.tracerProvider = tracerProvider
 	a.db = db
-	a.dbStatsReg = dbStatsReg
+	a.dbStatsReg = dbs.statsReg
 	a.availableRoles = availableRoles
 	a.queryExecutor = queryExecutor
 	a.manager = manager

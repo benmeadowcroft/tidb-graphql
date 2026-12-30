@@ -273,7 +273,7 @@ func testEnv(base []string, home, port, password string) []string {
 	}
 	return append(env, "HOME="+home, "GOENV=off",
 		"TIDB_HOST=127.0.0.1", "TIDB_PORT="+port, "TIDB_USER=root",
-		"TIDB_PASSWORD="+password, "TIDB_DATABASE=test", "TIDB_TLS_MODE=false")
+		"TIDB_PASSWORD="+password, "TIDB_DATABASE=test", "TIDB_TLS_MODE=false", "TIDB_DISPOSABLE=true")
 }
 
 func suite(ctx context.Context, env []string, full bool) error {

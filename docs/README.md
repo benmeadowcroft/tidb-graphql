@@ -21,6 +21,7 @@ If you already know what you want to do, and just need the steps.
 
 - [Configure OIDC/JWKS auth](how-to/oidc-jwks-auth.md)
 - [DB user for roles](how-to/db-user-for-roles.md)
+- [Limit database use](how-to/limit-database-use.md)
 - [Refresh schema safely](how-to/schema-refresh.md)
 - [Query aggregates](how-to/query-aggregates.md)
 - [Authenticate to TiDB](how-to/database-auth.md)

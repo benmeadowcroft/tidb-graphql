@@ -3,7 +3,6 @@ package dbexec
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 
 	"tidb-graphql/internal/sqlutil"
@@ -58,7 +57,7 @@ func (e *RoleExecutor) QueryContext(ctx context.Context, query string, args ...a
 
 	rows, err := reserved.conn.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, errors.Join(err, reserved.cleanup(ctx))
+		return nil, withCleanupError(err, reserved.cleanup(ctx))
 	}
 
 	return &connAwareRows{
@@ -76,7 +75,7 @@ func (e *RoleExecutor) ExecContext(ctx context.Context, query string, args ...an
 	}
 
 	result, err := reserved.conn.ExecContext(ctx, query, args...)
-	return result, errors.Join(err, reserved.cleanup(ctx))
+	return result, withCleanupError(err, reserved.cleanup(ctx))
 }
 
 func (e *RoleExecutor) BeginTx(ctx context.Context) (TxExecutor, error) {
@@ -88,7 +87,7 @@ func (e *RoleExecutor) BeginTx(ctx context.Context) (TxExecutor, error) {
 	tx, err := beginTx(ctx, reserved.conn.BeginTx)
 	if err != nil {
 		reserved.discard = true // a transaction could be open
-		return nil, errors.Join(err, reserved.cleanup(ctx))
+		return nil, withCleanupError(err, reserved.cleanup(ctx))
 	}
 
 	return &roleTx{

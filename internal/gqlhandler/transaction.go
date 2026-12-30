@@ -2,18 +2,36 @@ package gqlhandler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
+	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/logging"
 	"tidb-graphql/internal/resolver"
+
+	"github.com/graphql-go/graphql"
+	"github.com/graphql-go/graphql/gqlerrors"
+	"github.com/graphql-go/graphql/language/location"
 )
 
-// runInTransaction runs a mutation and writes its response inside one transaction. The transaction is always finished
-// before this returns. It is rolled back if a resolver reported a failure, if the request was cancelled, or on a panic.
-func (h *handler) runInTransaction(ctx context.Context, w *responseWriter, run func(context.Context)) {
+const (
+	undoneByAnother = "nothing was saved, because another mutation in the request failed"
+	undoneByCommit  = "nothing was saved, because the changes could not be committed"
+)
+
+// runFunc runs the request's operation.
+type runFunc func(context.Context) *graphql.Result
+
+// mutate runs a mutation in one transaction, finishes the transaction, and only then answers. So the answer always
+// agrees with the database:
+//
+//   - If it has errors, or a typed error for a mutation that failed, nothing was saved.
+//   - Otherwise everything in it was saved.
+//   - The exception is COMMIT_OUTCOME_UNKNOWN, when the server can't find out.
+func (h *handler) mutate(ctx context.Context, w *responseWriter, run runFunc) {
 	if h.Executor == nil {
-		run(ctx)
+		w.send(w.result(ctx, run(ctx)))
 		return
 	}
 	logger := logging.FromContext(ctx)
@@ -21,23 +39,128 @@ func (h *handler) runInTransaction(ctx context.Context, w *responseWriter, run f
 	tx, err := h.Executor.BeginTx(ctx)
 	if err != nil {
 		logger.Error("failed to start mutation transaction", slog.String("error", err.Error()))
-		w.hasErrors = true
-		http.Error(w, "failed to start transaction", http.StatusInternalServerError)
+		w.fail("failed to start transaction")
 		return
 	}
 
 	mutation := resolver.NewMutationContext(tx)
+	finished := false
+	rollback := func() {
+		finished = true
+		logRollback(ctx, logger, mutation.Rollback())
+	}
 	defer func() {
-		panicked := recover()
-		if panicked != nil || ctx.Err() != nil {
-			mutation.MarkError()
-		}
-		if err := mutation.Finalize(); err != nil {
-			logger.Error("failed to finalize mutation transaction", slog.String("error", err.Error()))
-		}
-		if panicked != nil {
-			panic(panicked)
+		if !finished { // a panic
+			rollback()
 		}
 	}()
-	run(resolver.WithMutationContext(ctx, mutation))
+
+	result := run(resolver.WithMutationContext(ctx, mutation))
+	if undone := w.whyUndo(ctx, mutation, result, run); undone != nil {
+		rollback()
+		w.send(undone())
+		return
+	}
+
+	// Encode first, because after the commit it is too late to undo anything.
+	response := w.ran(result)
+	body, err := response.encode()
+	if err != nil {
+		rollback()
+		w.fail("failed to encode the response")
+		return
+	}
+	if ctx.Err() != nil {
+		rollback()
+		w.send(w.cancelled(ctx))
+		return
+	}
+
+	finished = true
+	err, resetErr := dbexec.SplitCleanupError(mutation.Commit())
+	if resetErr != nil {
+		logger.Error("failed to reset the session after a mutation", slog.String("error", resetErr.Error()))
+	}
+	if err == nil {
+		w.sendEncoded(response, body)
+		return
+	}
+
+	nothingSaved := dbexec.NothingSaved(err)
+	logger.Error("failed to commit mutation transaction", slog.String("error", err.Error()), slog.Bool("outcome_known", nothingSaved))
+	switch {
+	case !nothingSaved:
+		w.send(w.unknownOutcome())
+	case ctx.Err() != nil:
+		w.send(w.cancelled(ctx))
+	default:
+		response := w.undone(ctx, mutation, run, undoneByCommit)
+		response.hasErrors = true
+		w.send(response)
+	}
+}
+
+// whyUndo returns nil if at least one mutation ran and everything worked. If not, the transaction must be rolled back,
+// and then the function it returns builds the answer.
+func (w *responseWriter) whyUndo(ctx context.Context, mutation *resolver.MutationContext, result *graphql.Result, run runFunc) func() answer {
+	// graphql-go stops waiting for resolvers when a request is cancelled, so one could still be running. In every other
+	// case they have finished, and the outcome can't change.
+	if ctx.Err() != nil {
+		return func() answer { return w.cancelled(ctx) }
+	}
+	if neverRan(result) {
+		return func() answer { return w.invalid(http.StatusUnprocessableEntity, result.Errors) }
+	}
+	if result.HasErrors() {
+		return func() answer { return w.withoutData(result.Errors) }
+	}
+	failed, hasResult := mutation.Outcome()
+	if failed && hasResult {
+		return func() answer { return w.undone(ctx, mutation, run, undoneByAnother) }
+	}
+	if !hasResult {
+		// Either every mutation failed, and says so, or there were none to run.
+		return func() answer { return w.ran(result) }
+	}
+	return nil
+}
+
+// undone is the answer to a mutation that worked but wasn't saved. Only graphql-go can build it, because the client
+// chose which fields it wants from each type. So the operation runs again, but each mutation just returns an error.
+func (w *responseWriter) undone(ctx context.Context, mutation *resolver.MutationContext, run runFunc, message string) answer {
+	ctx = resolver.WithMutationContext(context.WithoutCancel(ctx), mutation.Undone(message))
+	result := run(ctx)
+	if result.HasErrors() {
+		return w.withoutData(result.Errors)
+	}
+	return w.ran(result)
+}
+
+// withoutData is the answer to an operation that ran, but of which nothing was saved.
+func (w *responseWriter) withoutData(errs []gqlerrors.FormattedError) answer {
+	return w.ran(&graphql.Result{Errors: errs})
+}
+
+func (w *responseWriter) cancelled(ctx context.Context) answer {
+	return w.withoutData(gqlerrors.FormatErrors(ctx.Err()))
+}
+
+func (w *responseWriter) unknownOutcome() answer {
+	return w.withoutData([]gqlerrors.FormattedError{{
+		Message:    "the connection failed while saving, so the changes may or may not have been saved",
+		Locations:  []location.SourceLocation{},
+		Extensions: map[string]any{"code": "COMMIT_OUTCOME_UNKNOWN"},
+	}})
+}
+
+// logRollback logs a rollback that failed. It doesn't change the answer, because nothing was committed.
+func logRollback(ctx context.Context, logger *logging.Logger, err error) {
+	err, resetErr := dbexec.SplitCleanupError(err)
+	if resetErr != nil {
+		logger.Error("failed to reset the session after a mutation", slog.String("error", resetErr.Error()))
+	}
+	// The driver closes the connection if a request is cancelled during a statement. TiDB then rolls back by itself.
+	if err != nil && (ctx.Err() == nil || !errors.Is(err, ctx.Err())) {
+		logger.Error("failed to roll back mutation transaction", slog.String("error", err.Error()))
+	}
 }

@@ -1223,7 +1223,7 @@
     "body": {
       "data": {
         "a": {
-          "__typename": "CreateCompanySuccess"
+          "__typename": "InternalError"
         },
         "b": {
           "__typename": "InputValidationError"

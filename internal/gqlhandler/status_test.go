@@ -17,6 +17,8 @@ import (
 	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/middleware"
 
+	"tidb-graphql/internal/resolver"
+
 	"github.com/graphql-go/graphql"
 	"github.com/graphql-go/graphql/gqlerrors"
 	"github.com/graphql-go/graphql/language/ast"
@@ -339,7 +341,12 @@ func ranSchema(t *testing.T, extensions ...graphql.Extension) *graphql.Schema {
 	fail := func(graphql.ResolveParams) (any, error) { return nil, errors.New("oops") }
 	required := graphql.NewNonNull(graphql.String)
 	fields := graphql.Fields{
-		"ok":       {Type: graphql.String, Resolve: func(graphql.ResolveParams) (any, error) { return "yes", nil }},
+		"ok": {Type: graphql.String, Resolve: func(p graphql.ResolveParams) (any, error) {
+			if mutation := resolver.MutationContextFromContext(p.Context); mutation != nil {
+				mutation.RecordResult()
+			}
+			return "yes", nil
+		}},
 		"fail":     {Type: graphql.String, Resolve: fail},
 		"required": {Type: required, Resolve: fail},
 		"missing":  {Type: required, Resolve: func(graphql.ResolveParams) (any, error) { return nil, nil }},
@@ -393,6 +400,15 @@ func TestRanOrNot(t *testing.T) {
 	} {
 		for _, operation := range []string{"query", "mutation"} {
 			t.Run(operation+selection, func(t *testing.T) {
+				want := counts{}
+				if operation == "mutation" {
+					want = counts{Begins: 1, Rollbacks: 1}
+					if selection == "{ok}" {
+						want = counts{Begins: 1, Commits: 1}
+					} else if tt.data != "" {
+						tt.data = "null" // nothing was saved
+					}
+				}
 				w := send(h, asJSON(operation+selection))
 				require.Equal(t, tt.status, w.Code, w.Body.String())
 				var response struct{ Data json.RawMessage }
@@ -401,10 +417,6 @@ func TestRanOrNot(t *testing.T) {
 					assert.NotContains(t, w.Body.String(), `"data"`)
 				} else {
 					assert.JSONEq(t, tt.data, string(response.Data))
-				}
-				want := counts{}
-				if operation == "mutation" {
-					want = counts{Begins: 1, Commits: 1}
 				}
 				assert.Equal(t, want, db.take())
 			})

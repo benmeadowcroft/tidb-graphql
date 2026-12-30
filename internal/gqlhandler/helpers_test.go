@@ -31,14 +31,21 @@ type fakeDB struct {
 	mu       sync.Mutex
 	counts   counts
 	beginErr error
+
+	// These act on transactions only.
+	commitErr, rollbackErr error
+	onCommit               func()
+	onWrite                func(n int) error // n counts from 1
+	onRead                 func(query string) error
+	writes                 int
 }
 
 type counts struct {
 	Begins    int `json:"begins,omitempty"`
 	Commits   int `json:"commits,omitempty"`
 	Rollbacks int `json:"rollbacks,omitempty"`
-	Reads     int `json:"reads,omitempty"`
-	Writes    int `json:"writes,omitempty"` // in a transaction
+	Reads     int `json:"reads,omitempty"`  // including any that fail
+	Writes    int `json:"writes,omitempty"` // in a transaction, including any that fail
 	// LooseWrites are outside a transaction, which must never happen.
 	LooseWrites int `json:"looseWrites,omitempty"`
 }
@@ -76,18 +83,37 @@ func (f *fakeDB) BeginTx(context.Context) (dbexec.TxExecutor, error) {
 type fakeTx struct{ *fakeDB }
 
 func (f fakeTx) ExecContext(context.Context, string, ...any) (sql.Result, error) {
+	f.add(&f.writes)
 	f.add(&f.counts.Writes)
+	if f.onWrite != nil {
+		if err := f.onWrite(f.writes); err != nil {
+			return nil, err
+		}
+	}
 	return oneInserted{}, nil
 }
 
+func (f fakeTx) QueryContext(ctx context.Context, query string, args ...any) (dbexec.Rows, error) {
+	rows, err := f.fakeDB.QueryContext(ctx, query, args...)
+	if f.onRead != nil {
+		if err := f.onRead(query); err != nil {
+			return nil, err
+		}
+	}
+	return rows, err
+}
+
 func (f fakeTx) Commit() error {
-	f.add(&f.counts.Commits)
-	return nil
+	defer f.add(&f.counts.Commits) // last, so that it's only counted once it has finished
+	if f.onCommit != nil {
+		f.onCommit()
+	}
+	return f.commitErr
 }
 
 func (f fakeTx) Rollback() error {
 	f.add(&f.counts.Rollbacks)
-	return nil
+	return f.rollbackErr
 }
 
 type oneInserted struct{}
@@ -234,4 +260,9 @@ func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response), w.Body.String())
 	require.Len(t, response.Errors, 1)
 	return response.Errors[0].Extensions.Code
+}
+
+func decode(t *testing.T, w *httptest.ResponseRecorder, into any) {
+	t.Helper()
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), into), w.Body.String())
 }

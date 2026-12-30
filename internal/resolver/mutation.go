@@ -1223,17 +1223,23 @@ func mutationErrToPayloadAndTelemetry(err error) (map[string]interface{}, mutati
 	}
 }
 
+// withMutationContextUnion wraps every mutation. It turns errors into typed results, and records how the mutation went.
 func withMutationContextUnion(fn func(p graphql.ResolveParams, mc *MutationContext) (interface{}, error)) graphql.FieldResolveFn {
 	return func(p graphql.ResolveParams) (interface{}, error) {
 		mc := MutationContextFromContext(p.Context)
+		if mc.IsUndone() {
+			return mc.undoneResult(p.Info.Path), nil
+		}
 		if mc == nil || mc.Tx() == nil {
 			return mutationErrorPayload("InternalError", "mutation transaction not available", nil), nil
 		}
 		result, err := fn(p, mc)
 		if err != nil {
-			mc.MarkError()
-			return mutationErrToPayload(err), nil
+			payload := mutationErrToPayload(err)
+			mc.recordFailure(p.Info.Path, payload)
+			return payload, nil
 		}
+		mc.RecordResult()
 		return result, nil
 	}
 }

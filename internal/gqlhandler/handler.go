@@ -90,14 +90,14 @@ func (h *handler) respond(ctx context.Context, w *responseWriter, snapshot *sche
 		return
 	}
 	if request.ParseError != nil {
-		w.invalid(http.StatusBadRequest, gqlerrors.FormatErrors(request.ParseError))
+		w.send(w.invalid(http.StatusBadRequest, gqlerrors.FormatErrors(request.ParseError)))
 		return
 	}
 
 	locator := gqlvalidate.NewLocator(request.Envelope.Query)
 	if errs := gqlvalidate.Validate(snapshot.Schema, request.Document); len(errs) > 0 {
 		locator.Fix(errs)
-		w.invalid(http.StatusUnprocessableEntity, errs)
+		w.send(w.invalid(http.StatusUnprocessableEntity, errs))
 		return
 	}
 	if err := snapshot.Costs.Check(request, h.CostLimits); err != nil {
@@ -105,26 +105,28 @@ func (h *handler) respond(ctx context.Context, w *responseWriter, snapshot *sche
 		return
 	}
 
-	run := func(ctx context.Context) {
+	run := func(ctx context.Context) *graphql.Result {
 		result := execute(ctx, snapshot.Schema, request)
 		locator.Fix(result.Errors)
-		w.result(ctx, result)
+		return result
 	}
 	if request.OperationType != ast.OperationTypeMutation {
-		run(ctx)
+		w.send(w.result(ctx, run(ctx)))
 		return
 	}
 	if err := request.Envelope.RefuseMutation(); err != nil {
 		w.refuse(err)
 		return
 	}
-	h.runInTransaction(ctx, w, run)
+	h.mutate(ctx, w, run)
 }
 
 // execute runs the operation. If there isn't one to run, the result says why.
 func execute(ctx context.Context, schema *graphql.Schema, request *gqlrequest.Analysis) *graphql.Result {
 	ctx = resolver.NewBatchingContext(gqlrequest.WithAnalysis(ctx, request))
-	defer describeBatching(ctx)
+	if !resolver.MutationContextFromContext(ctx).IsUndone() {
+		defer describeBatching(ctx)
+	}
 	return graphql.Execute(graphql.ExecuteParams{
 		Schema:        *schema,
 		AST:           request.Document,

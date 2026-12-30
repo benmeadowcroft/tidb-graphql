@@ -85,14 +85,16 @@ func (e *RoleExecutor) BeginTx(ctx context.Context) (TxExecutor, error) {
 		return nil, err
 	}
 
-	tx, err := reserved.conn.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, reserved.conn.BeginTx)
 	if err != nil {
+		reserved.discard = true // a transaction could be open
 		return nil, errors.Join(err, reserved.cleanup(ctx))
 	}
 
 	return &roleTx{
 		tx: tx,
-		cleanup: func() error {
+		cleanup: func(discard bool) error {
+			reserved.discard = discard
 			return reserved.cleanup(ctx)
 		},
 	}, nil
@@ -128,8 +130,10 @@ func (e *RoleExecutor) useDatabaseOp() sessionOp {
 }
 
 type roleTx struct {
-	tx      *sql.Tx
-	cleanup func() error
+	tx *sql.Tx
+	// cleanup resets the session and releases the connection. It discards the connection if asked to, or if the reset
+	// fails.
+	cleanup func(discard bool) error
 }
 
 func (t *roleTx) QueryContext(ctx context.Context, query string, args ...any) (Rows, error) {
@@ -150,8 +154,7 @@ func (t *roleTx) Commit() error {
 	if t.tx == nil {
 		return sql.ErrConnDone
 	}
-	err := t.tx.Commit()
-	return errors.Join(err, t.cleanup())
+	return t.finish(t.tx.Commit(), false)
 }
 
 func (t *roleTx) Rollback() error {
@@ -159,5 +162,12 @@ func (t *roleTx) Rollback() error {
 		return sql.ErrConnDone
 	}
 	err := t.tx.Rollback()
-	return errors.Join(err, t.cleanup())
+	return t.finish(err, err != nil) // after an error the transaction could still be open
+}
+
+func (t *roleTx) finish(txErr error, discard bool) error {
+	if err := t.cleanup(discard); err != nil {
+		return &CleanupError{Tx: txErr, Reset: err}
+	}
+	return txErr
 }

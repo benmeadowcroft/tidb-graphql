@@ -18,7 +18,7 @@ For `/graphql`, the middleware stack is ordered as:
 
 ## Inside the GraphQL handler
 
-The handler reads and runs each request once, in a fixed order. A step that fails ends the request, so nothing later runs.
+The handler takes each request through these steps, in a fixed order. A step that fails ends the request, so nothing later runs.
 
 1. Choose the schema snapshot for the role. The whole request uses it, even if the schema refreshes meanwhile.
 2. Check the method, then decode the request, up to the body size limit.
@@ -29,13 +29,16 @@ The handler reads and runs each request once, in a fixed order. A step that fail
 7. Work out how much the operation could return, and check it against the limits.
 8. For a mutation, check that it was sent by a `POST` in the right format, then start a transaction.
 9. Check the values of the variables, then run the operation, batching related rows.
-10. Finish the transaction and the response.
+10. For a mutation, commit the transaction if at least one mutation ran and everything worked. Otherwise roll it back.
+11. Send the response.
 
 A browser that asks for a page gets one after step 1. The URL is still read and the text of its query checked, but the query is only filled in, not run.
 
 The step that fails decides the HTTP status. Only a request that gets as far as running its operation has the status 200 and `data`. The exception is a cancelled request, which can have both without anyone knowing how much of it ran. One function writes every response, so the two always agree. See [HTTP endpoints](../reference/endpoints.md#responses).
 
-Tracing covers steps 2 to 10, so it includes refused requests, but not pages or requests with no schema to use. The GraphQL metrics are the same, but count only `POST` requests. These steps are in one handler and not separate middleware so that the query that was checked is always the one that runs.
+A mutation's response is sent last so that it can't say something was saved when it wasn't. If a mutation that worked is undone, the operation runs again after step 10 to build the response, without using the database. See [Mutation result design](mutation-design.md#one-transaction-for-each-request).
+
+Tracing covers steps 2 to 11, so it includes refused requests, but not pages or requests with no schema to use. The GraphQL metrics are the same, but count only `POST` requests. These steps are in one handler and not separate middleware so that the query that was checked is always the one that runs.
 
 ## Design choices
 

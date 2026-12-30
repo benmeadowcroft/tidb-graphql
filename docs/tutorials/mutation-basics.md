@@ -187,12 +187,22 @@ Important behavior:
 
 Use this sequence in clients:
 
-1. Read `__typename`.
-2. Handle the explicit success type for that mutation.
-3. Handle specific error types you care about (`ConflictError`, `InputValidationError`, etc.).
-4. Keep a fallback on `MutationError { message }` for future error types.
+1. Check that the response is complete and is GraphQL JSON. A proxy can send an error of its own.
+2. Check `errors`. If it is there, `data` is `null` or missing.
+3. Read `__typename`.
+4. Handle the explicit success type for that mutation.
+5. Handle specific error types you care about (`ConflictError`, `InputValidationError`, etc.).
+6. Keep a fallback on `MutationError { message }` for future error types.
 
 This gives exhaustive, type-safe handling while keeping expected mutation failures in the GraphQL `data` payload.
+
+If you send several mutations in one request, they are saved together or not at all. When one fails, the others return `InternalError` with a message that says nothing was saved. `NotFoundError` doesn't count as a failure here.
+
+Before sending a request again, check that this can't repeat a change:
+
+- After a typed error other than `NotFoundError`, or `errors` from this server, nothing was saved.
+- The exception is the code `COMMIT_OUTCOME_UNKNOWN` in `errors[0].extensions.code`. The change may have been saved.
+- The same is true if there was no complete response, or it came from a proxy. See [Responses to mutations](../reference/endpoints.md#responses-to-mutations) for what to do then.
 
 ---
 # Related Docs
@@ -205,6 +215,7 @@ This gives exhaustive, type-safe handling while keeping expected mutation failur
 - [Mutation result design and rationale](../explanation/mutation-design.md)
 
 ## Reference
+- [What each response to a mutation means](../reference/endpoints.md#responses-to-mutations)
 - [GraphQL schema mapping](../reference/graphql-schema.md)
 - [Configuration reference](../reference/configuration.md)
 

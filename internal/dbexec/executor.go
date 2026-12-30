@@ -28,6 +28,8 @@ type TxExecutor interface {
 type QueryExecutor interface {
 	QueryContext(ctx context.Context, query string, args ...any) (Rows, error)
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	// BeginTx starts a transaction. The caller must end it with one call to Commit or Rollback, even if ctx is
+	// cancelled.
 	BeginTx(ctx context.Context) (TxExecutor, error)
 }
 
@@ -82,11 +84,30 @@ func (e *StandardExecutor) BeginTx(ctx context.Context) (TxExecutor, error) {
 	if e.db == nil {
 		return nil, sql.ErrConnDone
 	}
-	tx, err := e.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, e.db.BeginTx)
 	if err != nil {
 		return nil, err
 	}
 	return &standardTx{tx: tx}, nil
+}
+
+// beginTx starts a transaction that isn't rolled back when ctx is cancelled. database/sql would do that in the
+// background, where the caller can't wait for it or see whether it worked. Statements still stop when their own context
+// is cancelled, and so does starting the transaction.
+func beginTx(ctx context.Context, begin func(context.Context, *sql.TxOptions) (*sql.Tx, error)) (*sql.Tx, error) {
+	txCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	tx, err := begin(txCtx, nil)
+	if !stop() && err == nil {
+		// Cancelled while starting, so database/sql is rolling it back. That could still be going on after this returns,
+		// but nothing has run in the transaction.
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return tx, nil
 }
 
 type standardTx struct {

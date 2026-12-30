@@ -71,7 +71,7 @@ func TestPositionJoinCompositeAndCollisions(t *testing.T) {
 }
 
 func TestBatchQualifiedFilters(t *testing.T) {
-	table := introspection.Table{Name: "posts", Columns: []introspection.Column{
+	table := introspection.Table{Name: "posts", Key: tablekey.TableKey{Database: "blog", Table: "posts"}, Columns: []introspection.Column{
 		{Name: "id", IsPrimaryKey: true}, {Name: "owner_id"}, {Name: "region"}, {Name: "title", DataType: "varchar"},
 	}}
 	where, err := BuildWhereClauseQualified(table, table.Name, map[string]any{"title": map[string]any{"eq": "first"}})
@@ -82,11 +82,13 @@ func TestBatchQualifiedFilters(t *testing.T) {
 		query, err := PlanOneToManyBatch(table, nil, "owner_id", intBatch(17, 21), 5, 0, nil, where)
 		require.NoError(t, err)
 		assert.Contains(t, query.SQL, "INNER JOIN (SELECT -1 AS __pos")
+		assert.Contains(t, query.SQL, "FROM `blog`.`posts`")
 		assert.Contains(t, query.SQL, filter)
 		assert.Equal(t, []any{17, 21, "first", 0, 5}, query.Args)
 
 		count, err := BuildOneToManyCountSQL(table, "owner_id", 17, where)
 		require.NoError(t, err)
+		assert.Contains(t, count.SQL, "FROM `blog`.`posts`")
 		assert.Contains(t, count.SQL, filter)
 		assert.Equal(t, []any{17, "first"}, count.Args)
 	})
@@ -103,11 +105,13 @@ func TestBatchQualifiedFilters(t *testing.T) {
 		query, err := PlanEdgeListBatch(table, keys, nil, input, 5, 2, nil, where)
 		require.NoError(t, err)
 		assert.Contains(t, query.SQL, "UNION ALL SELECT 0, ?, CAST(? AS SIGNED) UNION ALL SELECT 1, ?, CAST(? AS SIGNED)")
+		assert.Contains(t, query.SQL, "FROM `blog`.`posts`")
 		assert.Contains(t, query.SQL, filter)
 		assert.Equal(t, []any{"ann", 7, "ANN", 9, "first", 2, 7}, query.Args)
 
 		base, err := BuildEdgeListAggregateBaseSQL(table, keys, input.Tuples[1].Values, where)
 		require.NoError(t, err)
+		assert.Contains(t, base.SQL, "FROM `blog`.`posts`")
 		assert.Contains(t, base.SQL, filter)
 		assert.Equal(t, []any{"ANN", 9, "first"}, base.Args)
 	})

@@ -153,7 +153,21 @@ func TestBatchingMatchesUnbatched(t *testing.T) {
 		"CREATE TABLE adoptions (owner_code VARCHAR(20) COLLATE utf8mb4_general_ci, article_id INT, notes VARCHAR(20), PRIMARY KEY(owner_code,article_id), FOREIGN KEY(owner_code) REFERENCES owners(code), FOREIGN KEY(article_id) REFERENCES articles(id))",
 		"INSERT INTO owners VALUES ('ann'),('bob')", "INSERT INTO pets VALUES (11,'ANN'),(12,'ann'),(13,'bob')",
 		"INSERT INTO owner_labels VALUES ('ANN',5),('bob',6)", "INSERT INTO adoptions VALUES ('ANN',41,'a'),('bob',42,'b')")
-	schema, executor := buildKeySchema(t, db, false, nil)
+	for _, mode := range batchDriverModes {
+		t.Run(mode.name, func(t *testing.T) {
+			schema, executor := buildKeySchema(t, db, mode.interpolate, nil)
+			checkBatchingMatchesUnbatched(t, schema, executor)
+		})
+	}
+}
+
+var batchDriverModes = []struct {
+	name        string
+	interpolate bool
+}{{"prepared", false}, {"interpolated", true}}
+
+func checkBatchingMatchesUnbatched(t *testing.T, schema graphql.Schema, executor *countingExecutor) {
+	t.Helper()
 
 	run := func(t *testing.T, ctx context.Context, query string) (string, int) {
 		t.Helper()
@@ -319,10 +333,7 @@ func TestBatchKeyTypes(t *testing.T) {
 			if tc.name == "uuid" {
 				uuidColumns = map[string][]string{"owners": {"code"}, "pets": {"owner_id"}}
 			}
-			for _, mode := range []struct {
-				name        string
-				interpolate bool
-			}{{"prepared", false}, {"interpolated", true}} {
+			for _, mode := range batchDriverModes {
 				t.Run(mode.name, func(t *testing.T) {
 					schema, executor := buildKeySchema(t, db, mode.interpolate, uuidColumns)
 					checkBatchKeyType(t, tc.name, schema, executor)

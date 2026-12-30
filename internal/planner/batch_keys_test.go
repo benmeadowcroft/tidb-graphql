@@ -69,3 +69,61 @@ func TestPositionJoinCompositeAndCollisions(t *testing.T) {
 	assert.Equal(t, "__rn1", join.rank)
 	assert.Equal(t, "__pos1", join.position)
 }
+
+func TestBatchQualifiedFilters(t *testing.T) {
+	table := introspection.Table{Name: "posts", Columns: []introspection.Column{
+		{Name: "id", IsPrimaryKey: true}, {Name: "owner_id"}, {Name: "region"}, {Name: "title", DataType: "varchar"},
+	}}
+	where, err := BuildWhereClauseQualified(table, table.Name, map[string]any{"title": map[string]any{"eq": "first"}})
+	require.NoError(t, err)
+	const filter = "`posts`.`title` = ?"
+
+	t.Run("one to many", func(t *testing.T) {
+		query, err := PlanOneToManyBatch(table, nil, "owner_id", intBatch(17, 21), 5, 0, nil, where)
+		require.NoError(t, err)
+		assert.Contains(t, query.SQL, "INNER JOIN (SELECT -1 AS __pos")
+		assert.Contains(t, query.SQL, filter)
+		assert.Equal(t, []any{17, 21, "first", 0, 5}, query.Args)
+
+		count, err := BuildOneToManyCountSQL(table, "owner_id", 17, where)
+		require.NoError(t, err)
+		assert.Contains(t, count.SQL, filter)
+		assert.Equal(t, []any{17, "first"}, count.Args)
+	})
+
+	t.Run("composite edge list", func(t *testing.T) {
+		input := BatchInput{
+			Source: introspection.Table{Columns: []introspection.Column{
+				{Name: "code", DataType: "varchar"}, {Name: "region", DataType: "int", ColumnType: "int"},
+			}},
+			LocalColumns: []string{"code", "region"},
+			Tuples:       []ParentTuple{{Values: []any{"ann", 7}}, {Values: []any{"ANN", 9}}},
+		}
+		keys := []string{"owner_id", "region"}
+		query, err := PlanEdgeListBatch(table, keys, nil, input, 5, 2, nil, where)
+		require.NoError(t, err)
+		assert.Contains(t, query.SQL, "UNION ALL SELECT 0, ?, CAST(? AS SIGNED) UNION ALL SELECT 1, ?, CAST(? AS SIGNED)")
+		assert.Contains(t, query.SQL, filter)
+		assert.Equal(t, []any{"ann", 7, "ANN", 9, "first", 2, 7}, query.Args)
+
+		base, err := BuildEdgeListAggregateBaseSQL(table, keys, input.Tuples[1].Values, where)
+		require.NoError(t, err)
+		assert.Contains(t, base.SQL, filter)
+		assert.Equal(t, []any{"ANN", 9, "first"}, base.Args)
+	})
+}
+
+func TestManyToManyTotalsSelectOnlyTarget(t *testing.T) {
+	target := introspection.Table{Name: "tags", Key: tablekey.TableKey{Database: "blog", Table: "tags"}}
+	junction := introspection.Table{Name: "post_tags", Key: tablekey.TableKey{Database: "blog", Table: "post_tags"}}
+	local, remote := []string{"post_id"}, []string{"tag_id"}
+	base, err := BuildManyToManyAggregateBaseSQL(target, junction, local, remote, remote, []any{41}, nil)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(base.SQL, "SELECT `blog`.`tags`.* FROM `blog`.`tags` JOIN `blog`.`post_tags` ON "), base.SQL)
+	assert.Contains(t, base.SQL, "`blog`.`post_tags`.`tag_id` = `blog`.`tags`.`tag_id`")
+	assert.Equal(t, []any{41}, base.Args)
+	count, err := BuildManyToManyCountSQL(target, junction, local, remote, remote, []any{41}, nil)
+	require.NoError(t, err)
+	assert.Contains(t, count.SQL, "SELECT COUNT(*) FROM ("+base.SQL+")")
+	assert.Equal(t, base.Args, count.Args)
+}

@@ -130,6 +130,28 @@ func NewTestDB(t *testing.T) *TestDB {
 	return testDB
 }
 
+// OpenBinaryCollationPool opens another pool for the same isolated test database.
+// Specifying both charset and collation makes the driver issue SET NAMES
+// on every connection, including connections opened after a retry.
+func (tdb *TestDB) OpenBinaryCollationPool(t *testing.T, interpolate bool) *sql.DB {
+	t.Helper()
+	dsn := buildDSN(tdb.config, tdb.DatabaseName) + "&charset=utf8mb4&collation=utf8mb4_bin"
+	if interpolate {
+		dsn += "&interpolateParams=true"
+	}
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatalf("open test pool: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close test pool: %v", err)
+		}
+	})
+	configureTestPool(db)
+	return db
+}
+
 // NewRoleTestDB creates a test database with a temporary runtime user for role-based tests.
 func NewRoleTestDB(t *testing.T) *RoleTestDB {
 	t.Helper()

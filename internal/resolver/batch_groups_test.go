@@ -304,7 +304,7 @@ func TestCancelledBatchRunsNothingMore(t *testing.T) {
 }
 
 // An invalid position must never seed a group or leave partial results.
-func TestBatchKeepsRowsForNoParentOutOfGroups(t *testing.T) {
+func TestInvalidPositionFailsBatchWithoutSeedingGroups(t *testing.T) {
 	for _, tc := range relationCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			works := answerWith(tc, 1)

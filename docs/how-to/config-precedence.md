@@ -68,6 +68,11 @@ You must choose one connection-string mode:
 
 Setting both is invalid and fails startup validation.
 
+## TLS mode of the database
+
+`database.tls.mode` follows the order above. The DSN (`tls=`) and `my.cnf` (`ssl-mode`) are separate places for the same thing, so they have to agree with
+it. If they don't, startup fails. See [TLS/SSL configuration](../reference/configuration.md#tlsssl-configuration).
+
 ---
 # Related Docs
 

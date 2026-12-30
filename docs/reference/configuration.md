@@ -146,20 +146,37 @@ In `mycnf_file` mode, supported keys are:
 
 ### TLS/SSL configuration
 
-Configure TLS for secure database connections, including client certificate authentication (mTLS).
+By default, the connection to the database uses TLS, and the server checks that the database's certificate is from a CA that it trusts and is for the
+right host name. You can also give the server its own certificate (mTLS).
 
-- `database.tls.mode` (string, default: empty) — TLS verification mode:
-  - `off` — No TLS (plaintext connection)
-  - `skip-verify` — TLS without server certificate verification (insecure)
-  - `verify-ca` — TLS with CA verification (requires `ca_file`)
-  - `verify-full` — TLS with full verification including hostname (requires `ca_file`)
-- `database.tls.ca_file` (string, default: empty) — Path to CA certificate for server verification
-- `database.tls.ca_file_env` (string, default: empty) — Environment variable containing CA file path
+- `database.tls.mode` (string, default: `verify-full`, unless the DSN or `my.cnf` sets it) — TLS verification mode:
+  - `verify-full` — TLS with full verification including hostname
+  - `verify-ca` — The same as `verify-full`
+  - `skip-verify` — TLS without server certificate verification (insecure, with a warning at startup)
+  - `off` — No TLS (plaintext connection, with a warning at startup). A local TiDB often needs this
+- `database.tls.ca_file` (string, default: empty) — Path to CA certificate for server verification. Without it, the system's CAs are used. That works for TiDB Cloud Starter. TiDB Cloud Dedicated, and a TiDB with its own CA, need the file
+- `database.tls.ca_file_env` (string, default: empty) — Environment variable containing CA file path. If it isn't set, `ca_file` is used, and without that the server doesn't start
 - `database.tls.cert_file` (string, default: empty) — Path to client certificate for mTLS
 - `database.tls.cert_file_env` (string, default: empty) — Environment variable containing client cert path
 - `database.tls.key_file` (string, default: empty) — Path to client private key for mTLS
 - `database.tls.key_file_env` (string, default: empty) — Environment variable containing client key path
 - `database.tls.server_name` (string, default: empty) — Override TLS server name for verification
+
+`ca_file`, the client certificate and `server_name` only have an effect when the certificate is verified.
+
+The DSN or `my.cnf` can also set the mode. If `database.tls.mode` is set too, they have to agree, or the server doesn't start. An environment variable or
+a flag for `database.tls.mode` replaces the one in the configuration file, but not the one in the DSN or `my.cnf`.
+
+| DSN | `my.cnf` | Same as `database.tls.mode` |
+|---|---|---|
+| `tls=true` | `ssl-mode=VERIFY_IDENTITY` or `VERIFY_CA` | `verify-full` |
+| `tls=skip-verify` | `ssl-mode=REQUIRED` or `PREFERRED` | `skip-verify` |
+| `tls=false` | `ssl-mode=DISABLED` | `off` |
+| `tls=preferred` | | None. It doesn't verify the certificate, and has no TLS if the database doesn't offer it. There is a warning at startup |
+
+`allowFallbackToPlaintext=true` in a DSN is only accepted with `tls=preferred`.
+
+If the database has no TLS, or its certificate can't be verified, startup fails at once instead of waiting for `database.connection_timeout`.
 
 ### Connection pool
 
@@ -309,6 +326,7 @@ database:
 See [time limit](endpoints.md#time-limit) for what clients get, and [Limit database use](../how-to/limit-database-use.md) for limits that TiDB enforces itself.
 
 Authentication (under `server.auth`):
+- `server.auth.allow_anonymous` (bool, default: `false`) - start without OIDC, so that clients don't have to authenticate. Without this or OIDC, the server doesn't start. See [client authentication](auth.md#client-authentication)
 - `server.auth.oidc_enabled` (bool, default: `false`)
 - `server.auth.oidc_issuer_url` (string, default: empty; must be HTTPS)
 - `server.auth.oidc_audience` (string, default: empty)

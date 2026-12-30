@@ -49,8 +49,8 @@ database:
 
   # TLS configuration for database connections
   tls:
-    # mode: off            # TLS mode: off, skip-verify, verify-ca, verify-full
-    # ca_file: ""          # Path to CA certificate for server verification
+    # mode: verify-full    # TLS mode: verify-full (default), verify-ca (the same), skip-verify, off (for a local TiDB without TLS)
+    # ca_file: ""          # Path to CA certificate for server verification (default: the system's CAs)
     # ca_file_env: ""      # Env var containing CA certificate path (for K8s secrets)
     # cert_file: ""        # Path to client certificate for mTLS
     # cert_file_env: ""    # Env var containing client certificate path
@@ -92,6 +92,7 @@ server:
 
   # Authentication & authorization
   auth:
+    allow_anonymous: false          # Start without OIDC, so that anyone who can reach the server can use it
     oidc_enabled: false             # Enable OIDC/JWKS authentication middleware
     oidc_issuer_url: ""             # OIDC issuer URL (discovery + JWKS)
     oidc_audience: ""               # Expected JWT audience (client ID)

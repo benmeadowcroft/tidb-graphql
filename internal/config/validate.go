@@ -187,8 +187,15 @@ func (d *DatabaseConfig) validate(result *ValidationResult) {
 	}
 
 	if strings.TrimSpace(d.MyCnfFile) != "" {
-		settings, err := parseMyCnfFile(d.MyCnfFile)
-		if err != nil {
+		// Load has already read it, unless the configuration was made without Load.
+		var err error
+		if d.myCnf == nil {
+			var settings myCnfSettings
+			settings, err = parseMyCnfFile(d.MyCnfFile)
+			d.myCnf = &settings
+		}
+		if settings := d.myCnf; err != nil {
+			d.myCnf = nil
 			result.Errors = append(result.Errors, ValidationError{
 				Field:   "database.mycnf_file",
 				Message: fmt.Sprintf("failed to parse my.cnf file: %v", err),
@@ -206,9 +213,6 @@ func (d *DatabaseConfig) validate(result *ValidationResult) {
 			}
 			if d.Password == "" && settings.Password != "" {
 				d.Password = settings.Password
-			}
-			if d.TLS.Mode == "" && settings.TLSMode != "" {
-				d.TLS.Mode = settings.TLSMode
 			}
 			// Only apply the DB name from mycnf when using the legacy single-DB field.
 			// When Databases is already set, the user manages DB names there.
@@ -234,8 +238,7 @@ func (d *DatabaseConfig) validate(result *ValidationResult) {
 		})
 	}
 
-	// Validate new TLS configuration
-	d.TLS.validate(result)
+	d.validateTLS(result)
 
 	// Connection pool validation
 	if d.Pool.MaxOpen < 0 {
@@ -395,48 +398,6 @@ func validateDatabasesArray(result *ValidationResult, d *DatabaseConfig) {
 		if entry.Naming != nil {
 			validateNamingConfig(result, *entry.Naming)
 		}
-	}
-}
-
-func (t *DatabaseTLSConfig) validate(result *ValidationResult) {
-	// Mode validation
-	validModes := map[string]bool{"": true, "off": true, "skip-verify": true, "verify-ca": true, "verify-full": true}
-	if !validModes[t.Mode] {
-		result.Errors = append(result.Errors, ValidationError{
-			Field:   "database.tls.mode",
-			Message: fmt.Sprintf("invalid TLS mode %q", t.Mode),
-			Hint:    "valid values are: off, skip-verify, verify-ca, verify-full",
-		})
-	}
-
-	// CA file is required for verify-ca and verify-full
-	caFile := t.resolveCAFile()
-	if (t.Mode == "verify-ca" || t.Mode == "verify-full") && caFile == "" {
-		result.Errors = append(result.Errors, ValidationError{
-			Field:   "database.tls.ca_file",
-			Message: "CA file is required for verify-ca and verify-full modes",
-			Hint:    "set ca_file or ca_file_env to specify the CA certificate",
-		})
-	}
-
-	// Client cert and key must both be specified or neither
-	certFile := t.resolveCertFile()
-	keyFile := t.resolveKeyFile()
-	if (certFile != "" && keyFile == "") || (certFile == "" && keyFile != "") {
-		result.Errors = append(result.Errors, ValidationError{
-			Field:   "database.tls.cert_file",
-			Message: "both cert_file and key_file must be specified for client certificate authentication",
-			Hint:    "provide both cert_file and key_file, or neither",
-		})
-	}
-
-	// Warn about skip-verify in non-empty mode
-	if t.Mode == "skip-verify" {
-		result.Warnings = append(result.Warnings, ValidationWarning{
-			Field:   "database.tls.mode",
-			Message: "skip-verify mode does not verify server certificates",
-			Hint:    "use verify-ca or verify-full in production",
-		})
 	}
 }
 
@@ -630,6 +591,28 @@ func (s *ServerConfig) validate(result *ValidationResult) {
 		}
 		validateGlobList(result, "server.auth.role_schema_include", s.Auth.RoleSchemaInclude)
 		validateGlobList(result, "server.auth.role_schema_exclude", s.Auth.RoleSchemaExclude)
+	}
+
+	const anonymousClients = "anyone who can reach the server can do whatever its database user can"
+	switch {
+	case !s.Auth.OIDCEnabled && !s.Auth.AllowAnonymous:
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.auth.allow_anonymous",
+			Message: "client authentication is off, and the server doesn't start like that unless it is allowed, because " + anonymousClients,
+			Hint:    "set server.auth.oidc_enabled=true, or for local use, or if something else controls who can reach the server, server.auth.allow_anonymous=true",
+		})
+	case !s.Auth.OIDCEnabled:
+		result.Warnings = append(result.Warnings, ValidationWarning{
+			Field:   "server.auth.allow_anonymous",
+			Message: "clients don't have to authenticate, so " + anonymousClients,
+			Hint:    "set server.auth.oidc_enabled=true, unless this is for local use or something else controls who can reach the server",
+		})
+	case s.Auth.AllowAnonymous:
+		result.Warnings = append(result.Warnings, ValidationWarning{
+			Field:   "server.auth.allow_anonymous",
+			Message: "allow_anonymous has no effect when OIDC is enabled: clients still need a token",
+			Hint:    "remove server.auth.allow_anonymous",
+		})
 	}
 
 	if s.Auth.OIDCEnabled {

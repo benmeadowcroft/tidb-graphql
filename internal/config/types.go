@@ -42,12 +42,13 @@ type DatabaseTLSConfig struct {
 	// Mode controls TLS behavior:
 	//   - "off": No TLS (plaintext connection)
 	//   - "skip-verify": TLS without server certificate verification (insecure)
-	//   - "verify-ca": TLS with CA verification but no hostname check
 	//   - "verify-full": TLS with full verification including hostname
+	//   - "verify-ca": the same as verify-full
+	// When it is empty, the DSN or my.cnf can set it, and otherwise it is verify-full.
 	Mode string `mapstructure:"mode"`
 
 	// CAFile is the path to the CA certificate for server verification.
-	// Required for verify-ca and verify-full modes.
+	// Without it, the system's certificates are used.
 	CAFile string `mapstructure:"ca_file"`
 	// CAFileEnv is an environment variable name containing the CA file path.
 	// Useful for Kubernetes ConfigMap/Secret separation.
@@ -112,6 +113,8 @@ type DatabaseConfig struct {
 	// Supported keys are loaded from [client] (and database from [mysql] fallback).
 	// Configured via "mycnf_file" in YAML or TIGQL_DATABASE_MYCNF_FILE env var.
 	MyCnfFile string `mapstructure:"mycnf_file"`
+	// myCnf is what was in it. Its TLS mode is compared with TLS.Mode, so it isn't copied there.
+	myCnf *myCnfSettings
 
 	// Discrete connection fields (used when DSN is not set)
 	Host           string `mapstructure:"host"`
@@ -158,13 +161,16 @@ type myCnfSettings struct {
 	User      string
 	Password  string
 	Database  string
-	TLSMode   string
+	TLSMode   string // the same as in database.tls.mode
+	SSLMode   string // as it was written
 	HasPort   bool
 	HasDBName bool
 }
 
 // AuthConfig holds authentication and authorization parameters.
 type AuthConfig struct {
+	// AllowAnonymous lets the server start without OIDC, so that anyone who can reach it can use it. With OIDC, it does nothing.
+	AllowAnonymous          bool          `mapstructure:"allow_anonymous"`
 	OIDCEnabled             bool          `mapstructure:"oidc_enabled"`
 	OIDCIssuerURL           string        `mapstructure:"oidc_issuer_url"`
 	OIDCAudience            string        `mapstructure:"oidc_audience"`

@@ -2,6 +2,9 @@ database:
   host: tidb
   port: 4000
   user: root
+  tls:
+    # For local use only: this TiDB has no certificate that can be verified.
+    mode: off
 
   # Multi-database mode: list every SQL database to include in the GraphQL schema.
   # Each entry produces a namespace field on the root Query and Mutation types.
@@ -16,6 +19,9 @@ server:
   port: 8080
   graphiql_enabled: true
   tls_mode: off
+  auth:
+    # For local use only: anyone who can reach the server can use it, as the database user above.
+    allow_anonymous: true
   admin:
     schema_reload_enabled: true
     auth_token: multi-db-admin-token

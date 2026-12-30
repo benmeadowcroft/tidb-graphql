@@ -14,3 +14,5 @@ services:
     environment:
       # Optional DSN override. If unset, values from config/tidb-graphql/tidb-graphql.example.yaml are used.
       - TIGQL_DATABASE_DSN=${TIGQL_DATABASE_DSN:-}
+      # If unset, the server verifies the certificate of the database.
+      - TIGQL_DATABASE_TLS_MODE=${TIGQL_DATABASE_TLS_MODE:-}

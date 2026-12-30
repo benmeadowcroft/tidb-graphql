@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,62 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestDatabaseConfig_DSN(t *testing.T) {
-	tests := []struct {
-		name     string
-		config   DatabaseConfig
-		expected string
-	}{
-		{
-			name: "basic DSN",
-			config: DatabaseConfig{
-				Host:     "localhost",
-				Port:     4000,
-				User:     "root",
-				Password: "password",
-				Database: "test",
-			},
-			expected: "root:password@tcp(localhost:4000)/test?parseTime=true&loc=UTC",
-		},
-		{
-			name: "with special characters in password",
-			config: DatabaseConfig{
-				Host:     "db.example.com",
-				Port:     3306,
-				User:     "admin",
-				Password: "p@ss:w0rd!",
-				Database: "mydb",
-			},
-			expected: "admin:p@ss:w0rd!@tcp(db.example.com:3306)/mydb?parseTime=true&loc=UTC",
-		},
-		{
-			name: "empty password",
-			config: DatabaseConfig{
-				Host:     "localhost",
-				Port:     4000,
-				User:     "root",
-				Password: "",
-				Database: "test",
-			},
-			expected: "root:@tcp(localhost:4000)/test?parseTime=true&loc=UTC",
-		},
-		{
-			name: "dsn with existing loc",
-			config: DatabaseConfig{
-				ConnectionString: "root:password@tcp(localhost:4000)/test?parseTime=true&loc=Local",
-			},
-			expected: "root:password@tcp(localhost:4000)/test?parseTime=true&loc=Local",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := tt.config.DSN()
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
 
 // TestLoad_WithEnvVars tests configuration loading from environment variables
 func TestLoad_WithEnvVars(t *testing.T) {
@@ -115,9 +60,6 @@ func TestConfig_Validate(t *testing.T) {
 				Port:     4000,
 				User:     "root",
 				Database: "test",
-				TLS: DatabaseTLSConfig{
-					Mode: "off",
-				},
 				Pool: PoolConfig{
 					MaxOpen: 25,
 					MaxIdle: 5,
@@ -279,9 +221,6 @@ func TestConfig_Validate(t *testing.T) {
 	t.Run("valid TLS modes", func(t *testing.T) {
 		for _, mode := range []string{"", "off", "skip-verify", "verify-ca", "verify-full"} {
 			cfg := validConfig()
-			if mode == "verify-ca" || mode == "verify-full" {
-				cfg.Database.TLS.CAFile = "/path/to/ca.pem"
-			}
 			cfg.Database.TLS.Mode = mode
 			result := cfg.Validate()
 			assert.False(t, result.HasErrors(), "TLS mode %q should be valid", mode)
@@ -414,8 +353,9 @@ func TestConfig_Validate(t *testing.T) {
 		cfg.Server.RateLimitBurst = 10
 		result := cfg.Validate()
 		assert.False(t, result.HasErrors())
-		assert.Len(t, result.Warnings, 1)
-		assert.Contains(t, result.Warnings[0].Message, "rate limit values")
+		warnings := slices.DeleteFunc(result.Warnings, func(w ValidationWarning) bool { return w.Field == "server.auth.allow_anonymous" })
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0].Message, "rate limit values")
 	})
 
 	t.Run("CORS enabled without origins", func(t *testing.T) {
@@ -444,8 +384,9 @@ func TestConfig_Validate(t *testing.T) {
 		cfg.Server.CORSAllowCredentials = false
 		result := cfg.Validate()
 		assert.False(t, result.HasErrors())
-		assert.Len(t, result.Warnings, 1)
-		assert.Contains(t, result.Warnings[0].Message, "wildcard")
+		warnings := slices.DeleteFunc(result.Warnings, func(w ValidationWarning) bool { return w.Field == "server.auth.allow_anonymous" })
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0].Message, "wildcard")
 	})
 
 	t.Run("CORS specific origins valid", func(t *testing.T) {
@@ -464,8 +405,9 @@ func TestConfig_Validate(t *testing.T) {
 		cfg.Server.CORSAllowedOrigins = []string{"http://example.com"}
 		result := cfg.Validate()
 		assert.False(t, result.HasErrors())
-		assert.Len(t, result.Warnings, 1)
-		assert.Contains(t, result.Warnings[0].Message, "http://")
+		warnings := slices.DeleteFunc(result.Warnings, func(w ValidationWarning) bool { return w.Field == "server.auth.allow_anonymous" })
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0].Message, "http://")
 	})
 
 	t.Run("TLS file mode requires cert files", func(t *testing.T) {
@@ -492,8 +434,9 @@ func TestConfig_Validate(t *testing.T) {
 		cfg.Database.Pool.MaxIdle = 20
 		result := cfg.Validate()
 		assert.False(t, result.HasErrors())
-		assert.Len(t, result.Warnings, 1)
-		assert.Contains(t, result.Warnings[0].Message, "max_idle")
+		warnings := slices.DeleteFunc(result.Warnings, func(w ValidationWarning) bool { return w.Field == "server.auth.allow_anonymous" })
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0].Message, "max_idle")
 	})
 
 	t.Run("db role enabled requires OIDC", func(t *testing.T) {
@@ -840,6 +783,7 @@ func validServerConfig() ServerConfig {
 		GraphQLMaxBodyBytes:  4194304,
 		GraphQLMaxQueryBytes: 262144,
 		GraphQLMaxSelections: 5000,
+		Auth:                 AuthConfig{AllowAnonymous: true},
 	}
 }
 
@@ -1074,7 +1018,7 @@ ssl-mode=REQUIRED
 		assert.Equal(t, "mycnf_db", cfg.Database.Database)
 		assert.Equal(t, "localhost", cfg.Database.Host)
 		assert.Equal(t, 4000, cfg.Database.Port)
-		assert.Equal(t, "skip-verify", cfg.Database.TLS.Mode)
+		assert.Empty(t, cfg.Database.TLS.Mode, "the mode in my.cnf is kept apart")
 
 		name, source, err := cfg.Database.EffectiveDatabaseName()
 		assert.NoError(t, err)

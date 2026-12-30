@@ -2,8 +2,8 @@
 
 This scenario provisions/reuses a TiDB Zero instance, seeds tutorial sample data into the remote database, and runs `tidb-graphql` locally.
 
-`tidb-graphql` reads MySQL client settings from `.auth/tidb-zero.my.cnf` using `database.mycnf_file`.
-That file is the canonical source for connection settings in this scenario.
+`scripts/tidb-zero-prepare` writes the connection settings twice: `.auth/tidb-zero.dsn` for `tidb-graphql`, which verifies the certificate of the
+database, and `.auth/tidb-zero.my.cnf` for the `mysql` client that loads the data.
 
 The seed step loads:
 - `docs/tutorials/sample-data.sql`
@@ -18,7 +18,7 @@ scripts/tidb-zero-prepare --invite <your-invitation-code> --database tidb_graphq
 docker compose -f examples/compose/quickstart-db-zero/docker-compose.yml up
 ```
 
-If you set `database.database` in the app config, it must match the `database` value in `.auth/tidb-zero.my.cnf` or startup validation will fail.
+If you set `database.database` in the app config, it must match the database in `.auth/tidb-zero.dsn` or startup validation will fail.
 
 ## Subsequent runs (reuse until expiry)
 

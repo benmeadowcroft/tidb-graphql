@@ -4,7 +4,7 @@ All endpoints are served on the configured `server.port` (default `8080`).
 
 ## /graphql
 
-Runs GraphQL queries and mutations. Protected by OIDC when `server.auth.oidc_enabled` is true.
+Runs GraphQL queries and mutations. Protected by OIDC when `server.auth.oidc_enabled` is true. Otherwise it is open to anyone who can reach it, which [has to be allowed](auth.md#client-authentication).
 
 - Method: `POST`
   - The body is JSON with `query`, `operationName` and `variables`, or only the query text. The `Content-Type` header must say which: `application/json` or `application/graphql`.

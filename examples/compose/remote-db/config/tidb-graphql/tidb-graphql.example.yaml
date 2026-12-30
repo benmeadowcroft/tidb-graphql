@@ -2,12 +2,16 @@ database:
   host: host.docker.internal
   port: 4000
   user: root
-  database: test
+  # The database is the one in the DSN, or test without a DSN.
+  # The certificate is verified, unless TIGQL_DATABASE_TLS_MODE says something else. See .env.example.
 
 server:
   port: 8080
   graphiql_enabled: true
   tls_mode: off
+  auth:
+    # For local use only: anyone who can reach the server can use it, as the database user above.
+    allow_anonymous: true
 
 observability:
   environment: development

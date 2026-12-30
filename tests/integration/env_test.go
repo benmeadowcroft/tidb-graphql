@@ -34,12 +34,15 @@ func baseServerEnv() []string {
 		fmt.Sprintf("TIGQL_DATABASE_PASSWORD=%s", os.Getenv("TIDB_PASSWORD")),
 		fmt.Sprintf("TIGQL_DATABASE_DATABASE=%s", getEnvOrDefault("TIDB_DATABASE", "test")),
 		fmt.Sprintf("TIGQL_DATABASE_TLS_MODE=%s", tlsMode),
+		"TIGQL_SERVER_AUTH_ALLOW_ANONYMOUS=true",
 	}
 }
 
 func normalizeTLSMode(mode string) string {
 	switch strings.ToLower(mode) {
-	case "", "true":
+	case "true":
+		return "verify-full"
+	case "":
 		return "skip-verify"
 	case "false", "0", "off", "disable", "disabled":
 		return "off"

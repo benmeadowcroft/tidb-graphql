@@ -60,6 +60,10 @@ func keyCast(col introspection.Column) (string, error) {
 	case "":
 		return "", errKeyType
 	default:
+		// A nonnumeric DataType must not bypass an exact ColumnType.
+		if integerKey.MatchString(decl) || decimalKey.MatchString(decl) {
+			return "", errKeyType
+		}
 		return "", nil
 	}
 }

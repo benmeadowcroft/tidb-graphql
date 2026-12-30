@@ -295,6 +295,25 @@ func TestBatchKeyTypes(t *testing.T) {
 				execStatements(t, db.DB, "INSERT INTO owners VALUES (2,30)", "INSERT INTO pets VALUES (13,2)")
 			}
 			schema, executor := buildCountingSchema(t, db)
+			if tc.name == "decimal" || tc.name == "unsigned" {
+				// Request each lazy field separately so a cached aggregate count
+				// cannot hide an incorrect count predicate.
+				for _, totals := range []struct{ field, expected string }{
+					{"totalCount", `{"owners":{"nodes":[{"pets":{"totalCount":1}},{"pets":{"totalCount":1}}]}}`},
+					{"aggregate { sum { databaseId } }", `{"owners":{"nodes":[{"pets":{"aggregate":{"sum":{"databaseId":11}}}},{"pets":{"aggregate":{"sum":{"databaseId":12}}}}]}}`},
+				} {
+					query := "{ owners { nodes { pets { " + totals.field + " } } } }"
+					for i, ctx := range []context.Context{context.Background(), resolver.NewBatchingContext(context.Background())} {
+						executor.statements = 0
+						result := graphql.Do(graphql.Params{Schema: schema, RequestString: query, Context: ctx})
+						require.Empty(t, result.Errors)
+						data, err := json.Marshal(result.Data)
+						require.NoError(t, err)
+						assert.JSONEq(t, totals.expected, string(data))
+						assert.Equal(t, 5-i, executor.statements)
+					}
+				}
+			}
 			for direction, q := range []struct{ query, expected string }{
 				{"{ owners { nodes { label pets { nodes { databaseId } } } } }", `{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":12}]}}]}}`},
 				{"{ pets { nodes { owner { label } } } }", `{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}}]}}`},

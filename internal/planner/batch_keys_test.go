@@ -37,6 +37,11 @@ func TestBatchInvalidInput(t *testing.T) {
 		require.EqualError(t, err, "invalid relationship key metadata", decl)
 		assert.Empty(t, q)
 	}
+	for _, decl := range []string{"bigint unsigned", "decimal(30,3)"} {
+		col := introspection.Column{DataType: "varchar", ColumnType: decl}
+		_, err := keyCast(col)
+		require.ErrorIs(t, err, errKeyType)
+	}
 	input := intBatch(1)
 	input.Tuples[0].Values = []any{1, 2}
 	_, err := PlanManyToOneBatch(table, nil, []string{"id"}, input)

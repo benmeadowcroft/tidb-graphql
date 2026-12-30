@@ -340,6 +340,7 @@ func buildTestConfigFromEnv(port int, env []string) *config.Config {
 			SchemaRefreshMinInterval: time.Second,
 			SchemaRefreshMaxInterval: 5 * time.Second,
 			GraphiQLEnabled:          false,
+			Auth:                     config.AuthConfig{AllowAnonymous: values["TIGQL_SERVER_AUTH_ALLOW_ANONYMOUS"] == "true"},
 			Search: config.SearchConfig{
 				VectorRequireIndex: true,
 				VectorMaxTopK:      100,

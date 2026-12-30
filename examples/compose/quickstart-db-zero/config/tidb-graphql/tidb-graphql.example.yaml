@@ -1,11 +1,14 @@
 database:
-  mycnf_file: /run/secrets/tidb-zero.my.cnf
+  dsn_file: /run/secrets/tidb-zero.dsn # it has tls=true, so the certificate is verified
   database: tidb_graphql_tutorial
 
 server:
   port: 8080
   graphiql_enabled: true
   tls_mode: off
+  auth:
+    # For local use only: anyone who can reach the server can use it, as the database user above.
+    allow_anonymous: true
   admin:
     schema_reload_enabled: true
     auth_token: quickstart-db-zero-admin-token

@@ -12,6 +12,14 @@ docker compose ps
 
 If port `8080` is already in use, stop the conflicting process or change published ports in compose.
 
+If the container has stopped, its log says why. Three common reasons:
+
+- `has invalid keys`: the image is older than your copy of the examples. Get the current one with `docker compose pull`, or [build it](#2-local-code-changes-are-not-reflected).
+- `client authentication is off`: turn on OIDC, or set `server.auth.allow_anonymous: true` for local use. See
+  [client authentication](../reference/auth.md#client-authentication).
+- `TLS requested but server does not support TLS`: set `database.tls.mode: off` for a local TiDB without TLS. For a certificate that can't be verified, set
+  `database.tls.ca_file`. See [TLS/SSL configuration](../reference/configuration.md#tlsssl-configuration).
+
 ## 2) Local code changes are not reflected
 
 You are likely running the remote image tag.

@@ -26,7 +26,7 @@ services:
     image: ${TIGQL_IMAGE:-ghcr.io/benmeadowcroft/tidb-graphql:main}
     volumes:
       - ./config/tidb-graphql/tidb-graphql.example.yaml:/etc/tidb-graphql/tidb-graphql.yaml:ro
-      - ../../../.auth/tidb-zero.my.cnf:/run/secrets/tidb-zero.my.cnf:ro
+      - ../../../.auth/tidb-zero.dsn:/run/secrets/tidb-zero.dsn:ro
     ports:
       - "8080:8080"
     depends_on:

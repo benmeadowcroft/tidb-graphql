@@ -37,11 +37,17 @@ database:
   port: 4000
   user: prefix.root
   database: tidb_graphql_tutorial
+  # tls:
+  #   mode: off # only for a local TiDB without TLS
 
 server:
   port: 8080
   graphiql_enabled: true
+  auth:
+    allow_anonymous: true # for local use only: anyone who can reach the server can use it
 ```
+
+The server checks the certificate of the database. That works with TiDB Cloud Starter as it is. TiDB Cloud Dedicated also needs `database.tls.ca_file`.
 
 If you are using TiDB Cloud, find the connection details in the **Connect** section of your cluster dashboard.
 

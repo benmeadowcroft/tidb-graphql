@@ -2,6 +2,23 @@
 
 This server supports OIDC/JWKS authentication, optional database role activation, and token-protected admin endpoints.
 
+## Client authentication
+
+This is about clients of the GraphQL server. The server itself always logs in to TiDB with its [own account](../how-to/database-auth.md).
+
+Clients have to authenticate with OIDC, unless you say that they don't:
+
+| `server.auth.oidc_enabled` | `server.auth.allow_anonymous` | Result |
+|---|---|---|
+| `true` | either | Clients need a token. `allow_anonymous` has no effect, and gets a warning |
+| `false` | `true` | Clients don't need a token. There is a warning each time the server starts |
+| `false` | `false` (the default) | The server doesn't start |
+
+With `allow_anonymous`, anyone who can reach the server can do whatever its database user can. Use it for local work, or if something else, such as a
+gateway, controls who can reach the server. Either way, give the server a database user with only the privileges that it needs.
+
+`/health` and `/metrics` never need a token.
+
 ## OIDC/JWKS
 
 Key settings:

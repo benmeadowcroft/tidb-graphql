@@ -89,6 +89,7 @@ func Load() (*Config, error) {
 	}
 
 	// --- MySQL defaults file (explicit override) ---
+	var myCnf *myCnfSettings
 	myCnfHasDatabase := false
 	if myCnfPath := strings.TrimSpace(v.GetString("database.mycnf_file")); myCnfPath != "" {
 		settings, err := parseMyCnfFile(myCnfPath)
@@ -108,9 +109,7 @@ func Load() (*Config, error) {
 		if settings.Password != "" {
 			v.Set("database.password", settings.Password)
 		}
-		if settings.TLSMode != "" {
-			v.Set("database.tls.mode", settings.TLSMode)
-		}
+		myCnf = &settings
 		if settings.HasDBName {
 			myCnfHasDatabase = true
 			if !databaseNameExplicit {
@@ -184,6 +183,7 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg.Database.myCnf = myCnf
 	cfg.Database.normalizeSchemaEntries()
 
 	return cfg, nil
@@ -288,6 +288,7 @@ func defineFlags() {
 		pflag.Duration("server.schema_refresh_min_interval", 0, "Minimum interval between schema refresh checks")
 		pflag.Duration("server.schema_refresh_max_interval", 0, "Maximum interval between schema refresh checks")
 		pflag.Bool("server.graphiql_enabled", false, "Enable GraphiQL UI for /graphql (dev only)")
+		pflag.Bool("server.auth.allow_anonymous", false, "Let clients use the server without authenticating (needed to start without OIDC)")
 		pflag.Bool("server.auth.oidc_enabled", false, "Enable OIDC/JWKS authentication middleware")
 		pflag.String("server.auth.oidc_issuer_url", "", "OIDC issuer URL (for discovery and JWKS)")
 		pflag.String("server.auth.oidc_audience", "", "Expected JWT audience (client ID)")
@@ -421,6 +422,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.schema_refresh_min_interval", 30*time.Second)
 	v.SetDefault("server.schema_refresh_max_interval", 5*time.Minute)
 	v.SetDefault("server.graphiql_enabled", false)
+	v.SetDefault("server.auth.allow_anonymous", false)
 	v.SetDefault("server.auth.oidc_enabled", false)
 	v.SetDefault("server.auth.oidc_issuer_url", "")
 	v.SetDefault("server.auth.oidc_audience", "")
@@ -627,7 +629,7 @@ func parseMyCnf(raw string) (myCnfSettings, error) {
 				if err != nil {
 					return myCnfSettings{}, fmt.Errorf("invalid my.cnf ssl-mode on line %d: %w", lineno, err)
 				}
-				settings.TLSMode = tlsMode
+				settings.TLSMode, settings.SSLMode = tlsMode, value
 			}
 		case "mysql":
 			if key == "database" && !settings.HasDBName {

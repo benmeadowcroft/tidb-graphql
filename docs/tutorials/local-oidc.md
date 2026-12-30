@@ -93,6 +93,8 @@ database:
   port: 4000
   user: tidb_graphql # user account to use with TiDB RBAC
   database: tidb_graphql_tutorial
+  tls:
+    mode: off # only for a local TiDB without TLS
 
 server:
   # enable self-signed TLS/HTTPS for server

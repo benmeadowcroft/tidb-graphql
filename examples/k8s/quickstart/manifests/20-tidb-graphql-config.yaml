@@ -20,11 +20,17 @@ data:
       port: 4000
       user: root
       database: tidb_graphql_tutorial
+      tls:
+        # For local use only: this TiDB has no certificate that can be verified.
+        mode: off
 
     server:
       port: 8080
       graphiql_enabled: true
       tls_mode: off
+      auth:
+        # For local use only: anyone who can reach the server can use it, as the database user above.
+        allow_anonymous: true
       admin:
         schema_reload_enabled: true
         auth_token: quickstart-admin-token

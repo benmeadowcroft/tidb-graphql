@@ -25,9 +25,10 @@ database:
   user: root
   database: test
 
-  # TLS configuration (for TiDB Cloud or secure connections)
-  tls:
-    mode: skip-verify # off, skip-verify, verify-ca, verify-full
+  # TLS configuration. The certificate of the database is verified, with the system's
+  # CAs unless there is a ca_file. For a local TiDB without TLS, set mode to off.
+  # tls:
+    # mode: verify-full # off, skip-verify, verify-ca, verify-full
     # ca_file: /etc/ssl/tidb/ca-cert.pem
     # cert_file: /etc/ssl/tidb/client-cert.pem
     # key_file: /etc/ssl/tidb/client-key.pem
@@ -58,6 +59,9 @@ server:
   schema_refresh_min_interval: 30s
   schema_refresh_max_interval: 5m
   graphiql_enabled: false
+  # The server doesn't start until clients have to authenticate, or it is told that
+  # they don't: set auth.oidc_enabled with its issuer and audience, or auth.allow_anonymous.
+  # See docs/reference/auth.md.
   admin:
     schema_reload_enabled: false
 

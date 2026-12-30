@@ -1,6 +1,7 @@
 package serverapp
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -189,11 +190,8 @@ func (d *databases) close() error {
 
 // newConnectors returns how to connect each pool. Only requests are limited.
 func newConnectors(cfg *config.Config) (requests, schema driver.Connector, err error) {
-	dsn := cfg.Database.DSN()
-	if cfg.Server.Auth.DBRoleEnabled {
-		dsn = cfg.Database.DSNWithoutDatabase()
-	}
-	driverConfig, err := mysql.ParseDSN(dsn)
+	// The server's own account might only be able to use a database after SET ROLE.
+	driverConfig, err := cfg.Database.DriverConfig(!cfg.Server.Auth.DBRoleEnabled)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -206,11 +204,6 @@ func newConnectors(cfg *config.Config) (requests, schema driver.Connector, err e
 }
 
 func connectDB(cfg *config.Config, logger *logging.Logger) (*databases, error) {
-	// Register custom TLS configuration if needed (for verify-ca/verify-full modes)
-	if err := cfg.Database.RegisterTLS(); err != nil {
-		return nil, fmt.Errorf("failed to register database TLS config: %w", err)
-	}
-
 	requestConnector, schemaConnector, err := newConnectors(cfg)
 	if err != nil {
 		return nil, err
@@ -298,7 +291,8 @@ func waitForDatabase(ctx context.Context, cfg *config.Config, logger *logging.Lo
 
 	// If timeout is 0, try once and fail immediately (backward-compatible)
 	if timeout == 0 {
-		return tryConnect()
+		err := tryConnect()
+		return cmp.Or(cfg.Database.TLSError(err), err)
 	}
 
 	deadline := time.Now().Add(timeout)
@@ -318,6 +312,9 @@ func waitForDatabase(ctx context.Context, cfg *config.Config, logger *logging.Lo
 			return nil
 		}
 
+		if tlsErr := cfg.Database.TLSError(err); tlsErr != nil {
+			return tlsErr
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("database not available after %v: %w", timeout, err)
 		}

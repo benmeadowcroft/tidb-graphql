@@ -56,6 +56,11 @@ Use this only if you are comfortable with the value living in your environment.
 
 This can show up in process listings. Prefer the prompt or file options.
 
+## Check that it is the right database
+
+The server also checks the TLS certificate of the database before it sends the password. To use your own CA, or to turn this off for a local TiDB, see
+[TLS/SSL configuration](../reference/configuration.md#tlsssl-configuration).
+
 ---
 # Related Docs
 

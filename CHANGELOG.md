@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.14.0](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.13.0...v0.14.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* With server.auth.db_role_enabled, a server whose database user has privileges of its own on a configured database no longer starts. Grant them to the roles that need them, and revoke them from the user. See docs/how-to/upgrade.md.
+* A server without OIDC needs server.auth.allow_anonymous set to true to start. database.tls.mode is now verify-full by default, so a database without TLS needs off, and one with its own CA needs database.tls.ca_file. The server doesn't start if the TLS mode is set in two places that disagree. See docs/how-to/upgrade.md.
+* A GraphQL request that takes longer than 10 seconds now fails with the code REQUEST_TIMEOUT. If you raised server.write_timeout to allow slow queries, set server.graphql_timeout instead, or 0 for no limit. server.write_timeout is now server.response_timeout, and the old name still works. See "Time limit" in docs/reference/endpoints.md.
+* If a field that a mutation returns has an error, the mutation is undone and data is null. When one of several mutations fails, or the changes can't be committed, the others return InternalError and nothing is saved. If the connection to the database fails while saving, the error has the code COMMIT_OUTCOME_UNKNOWN. See "Responses to mutations" in docs/reference/endpoints.md.
+
+### Features
+
+* limit how long a request can run ([011b45f](https://github.com/benmeadowcroft/tidb-graphql/commit/011b45fc864e5a2490fba366851502ce8471a8ba))
+* require client authentication and verified database TLS by default ([88feebd](https://github.com/benmeadowcroft/tidb-graphql/commit/88feebd3b9bf60c0a7b8a70c3d5211e227bfb747))
+
+
+### Bug Fixes
+
+* finish mutations before responding ([c8d1e16](https://github.com/benmeadowcroft/tidb-graphql/commit/c8d1e166addb273007414321c70d7253f486ad0e))
+* refuse a database user with privileges of its own when roles are on ([958c76e](https://github.com/benmeadowcroft/tidb-graphql/commit/958c76e06a80f3a1c2c97bdcffaf2778aa2e8feb))
+
 ## [0.13.0](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.12.11...v0.13.0) (2026-12-29)
 
 

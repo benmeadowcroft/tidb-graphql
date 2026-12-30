@@ -30,7 +30,8 @@ HONEYCOMB_API_KEY=<your-api-key>
 docker compose -f examples/compose/otel/docker-compose.yml up
 ```
 
-If you have previously started this scenario before the TLS/cert-auth changes, reset volumes once so `initialize-sql-file` can bootstrap users/roles:
+Users, roles and grants are only set up when the database is new. If you started this scenario before and `app_viewer` sees no
+tables, or logins fail, start again with new volumes. This deletes the scenario's data:
 
 ```bash
 docker compose -f examples/compose/otel/docker-compose.yml down -v

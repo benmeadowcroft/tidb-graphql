@@ -259,6 +259,26 @@ Retried separately and verified statistics for all rows before measuring.
   Separate count and sum queries passed on v8.5.5 and v8.5.8, each using five statements
   with batching off and four with batching on. Formatting, tidy, vet, lint and race tests passed.
   The final v8.5.5 full-stack rerun passed all 144 tests with no skips.
+- 2026-12-30, Claude Code reviewed `9d07d59..a19400f`. No P0 or P1. Ben agreed to address
+  both P2s and the inexpensive P3 test changes. Commit `bea69df` configures the connection
+  collation on every pool connection, checks it before running GraphQL, and tests prepared
+  and interpolated parameters. Added coverage for target-only aggregate SQL, qualified filters,
+  composite argument order, mixed-case composite keys, binary UUIDs, schema refresh and
+  historical reads. Renamed the invalid-position test.
+- Accepted two P3 observations without changing runtime behaviour. Batched one-to-many and
+  edge-list lazy totals reuse the qualified data filter on their single table. The direct
+  key bindings are unchanged. Invalid metadata can produce a diagnostic on successive
+  requests. Retained the per-batch log to identify affected tables until metadata is fixed.
+- 2026-12-30, Claude Code checked `a19400f..bea69df`. Both P2s and the earlier test findings
+  were resolved. Two additional P3s requested interpolated junction and composite queries,
+  plus database-qualified tables in filter tests. Claude reviewed `bea69df..80d5fbb` and
+  confirmed both fixes with no new findings.
+- The v8.5.5 full stack passed 145 tests without skips at `bea69df`. At `80d5fbb`, formatting,
+  tidy, vet, lint and race tests passed. The v8.5.5 standalone suite passed 135 with only the
+  10 historical skips. All 26 relationship comparisons and 17 key types passed in both
+  driver modes on v8.5.5 and v8.5.8, including UUID output and mixed-collation composite keys.
+  The final focused v8.5.5 full-stack run passed all five tests (four batching tests and
+  `TestAsOfNamespaceQuery`) without skips.
 
 ## Outcome
 

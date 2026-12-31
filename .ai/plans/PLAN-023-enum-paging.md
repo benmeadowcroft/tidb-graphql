@@ -1,6 +1,6 @@
 # PLAN-023: Paging by ENUM columns, and numeric ENUM labels
 
-Status: Draft
+Status: Approved
 Owner: Claude
 Risk: High (public GraphQL API: values, IDs and paging. Data integrity: which row a mutation changes)
 Last updated: 2026-12-31 (UTC)
@@ -104,5 +104,6 @@ cover the full integration suite. The TiFlash results come from the same SQL sen
   - P1, fixed: old cursors for labels that start with a space are affected too, and what an old ID can do wasn't stated clearly. Whether to accept that is for Ben.
   - P2, fixed: without parsed labels, paging stays wrong. It is now a known limit, with a test. Checking it showed that labels with a backslash are read wrongly.
 - 2026-12-31, Codex, read-only, review of the changes, commit `9475d31`, file SHA-256 `1373e524…`, base `7da430b`: ready. The earlier findings are dealt with, and it accepts the remaining risk on TiDB Cloud. Ben still has to accept that old IDs and cursors stay wrong for the affected labels. One P2, fixed: what happens to a label that ends in a backslash was described wrongly.
+- 2026-12-31, Ben approved the plan in the Claude Code session, commit `99a1488`, file SHA-256 `defa5d89…`: "I approve plan-023 with the two risks." The risks are that old IDs and cursors stay wrong for the affected labels, and that TiDB Cloud is untested.
 
 ## Outcome

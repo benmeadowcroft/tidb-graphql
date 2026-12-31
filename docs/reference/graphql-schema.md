@@ -90,6 +90,10 @@ IDs with a `UUID` or `year` key didn't work in v0.14.0 and earlier, and cursors 
 - An old ID with a `UUID` key that is stored as text is still refused. Fetch the row again.
 - After the upgrade, restart paging from the first page if you order by a binary column or a time with a fraction. An old cursor can be refused, or continue from the wrong row.
 
+In v0.14.0 and earlier, an `enum` label that is a number or starts with a space could be shown as another label, and its ID and cursor were those of the other row:
+- An old ID with such a label can still find, update or delete the wrong row. It can't be refused, because it is the same as the other row's correct ID. Fetch the rows again before you use their IDs.
+- After the upgrade, restart paging from the first page if you order by such a column. An old cursor can repeat or skip rows.
+
 ## Relationships
 
 Foreign keys create relationship fields on both sides:
@@ -210,7 +214,7 @@ SQL types are mapped to GraphQL scalars:
 - `decimal`, `numeric` -> `Decimal` (custom scalar, serialized as a string)
 - `bool`, `tinyint(1)` -> `Boolean`
 - `json` -> `JSON` (custom scalar)
-- `enum` -> GraphQL enum named `<SingularTable><Column>` (e.g., `users.status` -> `UserStatus`)
+- `enum` -> GraphQL enum named `<SingularTable><Column>` (e.g., `users.status` -> `UserStatus`). It sorts in the order the labels are declared in the table, not alphabetically
 - `set` -> `[<SingularTable><Column>!]` (list of enum values)
 - `date` -> `Date` (YYYY-MM-DD, UTC)
 - `datetime`, `timestamp` -> `DateTime` (RFC 3339, UTC)

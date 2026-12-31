@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,9 +37,17 @@ func EncodeValue(col introspection.Column, value interface{}) interface{} {
 	return nodeid.EncodeValue(col, value)
 }
 
+// parseValue returns a cursor's value in the form that sorts and compares like the column.
 func parseValue(col introspection.Column, value string) (interface{}, error) {
 	if number, ok := strings.CutPrefix(value, bitPrefix); ok && introspection.IsBit(col) {
 		return nodeid.ParsePKValue(col, json.Number(number))
+	}
+	// TiDB sorts an ENUM by position, but compares it with text by its label. Only a number is compared by position. Other text, such as
+	// the empty value that TiDB stores for invalid input, has no position here.
+	if strings.EqualFold(col.DataType, "enum") {
+		if i := slices.Index(col.EnumValues, value); i >= 0 {
+			return int64(i + 1), nil
+		}
 	}
 	return nodeid.ParsePKValue(col, value)
 }

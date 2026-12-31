@@ -46,6 +46,11 @@ var keyFormats = append([]keyFormat{
 	{"datetime with fraction", "DATETIME(6)", false, []string{"'2024-01-01 00:00:00'", "'2024-01-01 00:00:00.1'", "'2024-01-01 00:00:00.123456'", "'2024-01-01 00:00:00.123457'"}},
 	{"timestamp with fraction", "TIMESTAMP(3)", false, []string{"'2024-01-01 00:00:00'", "'2024-01-01 00:00:00.1'", "'2024-01-01 00:00:00.123'"}},
 	{"year", "YEAR", false, []string{"1999", "2024", "2025"}},
+	// An enum sorts in the order its labels are declared.
+	{"enum in alphabetical order", "ENUM('a','m','z')", false, []string{"'a'", "'m'", "'z'"}},
+	{"enum in another order", "ENUM('z','a','m')", false, []string{"'z'", "'a'", "'m'"}},
+	{"enum with numbers", "ENUM('z','a','10','2','1')", false, []string{"'z'", "'a'", "'10'", "'2'", "'1'"}},
+	{"enum with other characters", "ENUM('b','B','a b',' a','A,c','it''s')", false, []string{"'b'", "'B'", "'a b'", "' a'", "'A,c'", "'it''s'"}},
 }, uuidKeyFormats...)
 
 func keyLabels(n int) (labels, reversed []int) {

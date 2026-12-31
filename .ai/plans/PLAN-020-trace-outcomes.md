@@ -1,6 +1,6 @@
 # PLAN-020: Show failed requests in traces, and fix the traced depth
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: High (resource limits: it changes a walk over queries that haven't been validated yet)
 Last updated: 2026-12-31 (UTC)
@@ -109,7 +109,20 @@ separates them. As a `feat:` it raises the minor version, so it should merge aft
   accepted and fixed. The promise about privacy covered the operation's name, which the span already has. The test with 40 fragments would have been
   refused by the selection limit before it reached the depth count.
 - 2026-12-31, Ben approved the plan in the Claude Code session, file SHA-256 `78350d84…`, base `284120d`. Marking refused requests as errors was his decision.
+- 2026-12-31, Codex, read-only, code review of `284120d...7f6b876`: ready. One P2, fixed: no test had two different codes, so choosing the last one
+  would have passed.
+- 2026-12-31, Codex, read-only, code review of the change since, `7f6b876...20f3b43`: ready, with no findings.
 
 ## Outcome
 
-Not started.
+Implemented as planned and code reviewed on 2026-12-31. GitHub Releases shows which version includes it.
+
+Passed locally, on an Apple silicon Mac:
+
+- The new tests failed before the change and pass after it. Leaving out `COMMIT_FAILED`, adding a description to the status, and marking only a 400 as refused each
+  made one fail.
+- `just fmt tidy vet lint` and `just test-race`, with no dependency change. After the last commit, which only adds a test, vet, lint and the race tests ran
+  again for `internal/gqlhandler`.
+- `just test-integration-local`, on standalone TiDB: 135 passed. Only the 10 `TestAsOf*` tests that need TiKV were skipped. This change doesn't affect historical reads.
+
+Existing tests weren't changed, apart from one more check in `TestObservability`, that spans and metrics agree on what failed.

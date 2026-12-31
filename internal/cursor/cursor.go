@@ -165,7 +165,7 @@ func coerceToString(v interface{}) string {
 	case string:
 		return val
 	case time.Time:
-		return val.Format(time.RFC3339)
+		return val.Format(time.RFC3339Nano)
 	case int:
 		return fmt.Sprintf("%d", val)
 	case int32:
@@ -185,7 +185,8 @@ func coerceToString(v interface{}) string {
 	case bool:
 		return fmt.Sprintf("%t", val)
 	case []byte:
-		return string(val)
+		// The JSON of a cursor can't hold bytes that aren't valid UTF-8.
+		return base64.StdEncoding.EncodeToString(val)
 	default:
 		return fmt.Sprintf("%v", val)
 	}

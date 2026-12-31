@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -1304,7 +1305,7 @@ func (r *Resolver) makeCreateResolver(table introspection.Table, insertable map[
 				return nil, err
 			}
 			for localCol, val := range fkValues {
-				partitioned.scalars[graphQLFieldNameForColumn(table, localCol)] = val
+				partitioned.scalars[graphQLFieldNameForColumn(table, localCol)] = storedKey{val}
 			}
 		}
 
@@ -1359,9 +1360,7 @@ func (r *Resolver) makeCreateResolver(table introspection.Table, insertable map[
 		if len(pkCols) == 0 {
 			return nil, nil
 		}
-		// resolveInsertPKValues reads user-supplied PK values from partitioned.scalars
-		// (which already contains any connect-injected FK values merged back in).
-		pkValues, err := resolveInsertPKValues(table, pkCols, partitioned.scalars, execResult)
+		pkValues, err := resolveInsertPKValues(table, pkCols, columns, values, execResult)
 		if err != nil {
 			return nil, err
 		}
@@ -1840,7 +1839,9 @@ func (r *Resolver) executeNestedCreate(
 			return fmt.Errorf("missing parent value for column %s while building nested create", parentCol)
 		}
 		fkInjectionCols[i] = rel.RemoteColumns[i]
-		fkInjectionVals[i] = parentValue
+		if fkInjectionVals[i], err = storedKeyForColumn(remoteTable, rel.RemoteColumns[i], parentValue); err != nil {
+			return err
+		}
 	}
 
 	for _, childInput := range childRows {
@@ -1868,7 +1869,7 @@ func (r *Resolver) executeNestedCreate(
 				return err
 			}
 			for localCol, val := range fkValues {
-				partitioned.scalars[graphQLFieldNameForColumn(remoteTable, localCol)] = val
+				partitioned.scalars[graphQLFieldNameForColumn(remoteTable, localCol)] = storedKey{val}
 			}
 		}
 
@@ -1923,7 +1924,9 @@ func (r *Resolver) executeM2MConnect(
 		if !ok {
 			return fmt.Errorf("missing parent value for column %s while building many-to-many connect", parentCol)
 		}
-		parentFKValues[i] = parentValue
+		if parentFKValues[i], err = storedKeyForColumn(junctionTable, rel.JunctionLocalFKColumns[i], parentValue); err != nil {
+			return err
+		}
 	}
 
 	for _, connectInput := range connectRows {
@@ -1950,8 +1953,12 @@ func (r *Resolver) executeM2MConnect(
 			values = append(values, parentFKValues[i])
 		}
 		for i, remoteCol := range rel.RemoteColumns {
+			value, err := storedKeyForColumn(junctionTable, rel.JunctionRemoteFKColumns[i], remoteValues[remoteCol])
+			if err != nil {
+				return err
+			}
 			columns = append(columns, rel.JunctionRemoteFKColumns[i])
-			values = append(values, remoteValues[remoteCol])
+			values = append(values, value)
 		}
 
 		query, err := planner.PlanInsert(junctionTable, columns, values)
@@ -2050,7 +2057,32 @@ func collectInputColumns(table introspection.Table, input map[string]interface{}
 	return nil
 }
 
+// storedKey marks a key that connect read from a row or an ID, among the values that the client sent.
+type storedKey struct{ value interface{} }
+
+// storedKeyForColumn checks and converts a key from another row for the foreign key column that will hold it.
+func storedKeyForColumn(table introspection.Table, columnName string, value interface{}) (interface{}, error) {
+	col, ok := columnMap(table)[columnName]
+	if !ok {
+		return nil, fmt.Errorf("missing foreign key column %s on table %s", columnName, table.Name)
+	}
+	return normalizeMutationInputValue(*col, storedKey{value})
+}
+
+// normalizeMutationInputValue converts a value to the form that is stored.
 func normalizeMutationInputValue(col introspection.Column, value interface{}) (interface{}, error) {
+	if key, ok := value.(storedKey); ok {
+		if key.value != nil && introspection.EffectiveGraphQLType(col) == sqltype.TypeUUID {
+			// This checks the key, and keeps its spelling so that it still matches the row that it came from.
+			stored, err := nodeid.ParsePKValue(col, key.value)
+			if err != nil {
+				return nil, newMutationError(err.Error(), "invalid_input", 0)
+			}
+			return stored, nil
+		}
+		value = key.value
+	}
+
 	switch introspection.EffectiveGraphQLType(col) {
 	case sqltype.TypeSet:
 		return normalizeSetInputValue(col, value)
@@ -2208,15 +2240,15 @@ func encodeNodeID(table introspection.Table, pkCols []introspection.Column, pkVa
 	return nodeid.Encode(introspection.GraphQLTypeName(table), values...)
 }
 
-func resolveInsertPKValues(table introspection.Table, pkCols []introspection.Column, input map[string]interface{}, result sql.Result) (map[string]interface{}, error) {
+// resolveInsertPKValues returns the primary key of a new row, from the columns and values that were inserted.
+func resolveInsertPKValues(table introspection.Table, pkCols []introspection.Column, columns []string, inserted []interface{}, result sql.Result) (map[string]interface{}, error) {
 	values := make(map[string]interface{}, len(pkCols))
 	var autoCol *introspection.Column
 
 	for i := range pkCols {
 		col := &pkCols[i]
-		fieldName := introspection.GraphQLFieldName(*col)
-		if value, ok := input[fieldName]; ok && value != nil {
-			values[col.Name] = value
+		if j := slices.Index(columns, col.Name); j >= 0 && inserted[j] != nil {
+			values[col.Name] = inserted[j]
 			continue
 		}
 

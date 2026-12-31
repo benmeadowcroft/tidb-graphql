@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -2639,6 +2640,32 @@ func TestMapInputColumns_UUIDBinaryNormalization(t *testing.T) {
 	require.Len(t, vals, 1)
 	require.IsType(t, []byte{}, vals[0])
 	require.Len(t, vals[0].([]byte), 16)
+}
+
+func TestMapInputColumns_StoredKeys(t *testing.T) {
+	uuidColumn := func(dataType, columnType string) introspection.Column {
+		return introspection.Column{Name: "id", DataType: dataType, ColumnType: columnType, HasOverrideType: true, OverrideType: sqltype.TypeUUID}
+	}
+	binary, text := uuidColumn("binary", "binary(16)"), uuidColumn("char", "char(36)")
+	const upper, lower = "550E8400-E29B-41D4-A716-446655440000", "550e8400-e29b-41d4-a716-446655440000"
+	raw := bytes.Repeat([]byte{0xab}, 16)
+	for _, tc := range []struct {
+		col         introspection.Column
+		value, want any // want is nil if it is refused
+	}{
+		{text, upper, lower}, {text, storedKey{upper}, upper}, {text, storedKey{[]byte(upper)}, upper}, {text, storedKey{"abc"}, nil},
+		{binary, storedKey{raw}, raw}, {binary, storedKey{raw[:3]}, nil},
+		{introspection.Column{Name: "id", DataType: "set", EnumValues: []string{"a", "b"}}, storedKey{[]string{"b", "a"}}, "a,b"},
+		{introspection.Column{Name: "id", DataType: "int"}, storedKey{int64(5)}, int64(5)},
+	} {
+		_, values, err := mapInputColumns(introspection.Table{Name: "t", Columns: []introspection.Column{tc.col}}, map[string]interface{}{"id": tc.value}, map[string]bool{"id": true})
+		if tc.want == nil {
+			require.Error(t, err)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, []interface{}{tc.want}, values)
+	}
 }
 
 func TestManyToOneResolver(t *testing.T) {

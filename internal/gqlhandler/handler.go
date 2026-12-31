@@ -83,7 +83,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx, observed := h.observe(r)
 	finished := false
-	defer func() { observed.finish(response.hasErrors || !finished) }()
+	defer func() {
+		if !finished { // a panic
+			response.hasErrors, response.errorType = true, internalError
+		}
+		observed.finish(response)
+	}()
 
 	env, refused := gqlrequest.Decode(w, r, h.MaxBodyBytes)
 	ctx, cancel := withTimeout(ctx, h.Timeout)
@@ -112,14 +117,14 @@ func (h *handler) respond(ctx context.Context, w *responseWriter, snapshot *sche
 		return
 	}
 	if request.ParseError != nil {
-		w.send(w.invalid(http.StatusBadRequest, gqlerrors.FormatErrors(request.ParseError)))
+		w.send(w.invalid(http.StatusBadRequest, syntaxError, gqlerrors.FormatErrors(request.ParseError)))
 		return
 	}
 
 	locator := gqlvalidate.NewLocator(request.Envelope.Query)
 	if errs := gqlvalidate.Validate(snapshot.Schema, request.Document); len(errs) > 0 {
 		locator.Fix(errs)
-		w.send(w.invalid(http.StatusUnprocessableEntity, errs))
+		w.send(w.invalid(http.StatusUnprocessableEntity, validationFailed, errs))
 		return
 	}
 	if err := snapshot.Costs.Check(request, h.CostLimits); err != nil {

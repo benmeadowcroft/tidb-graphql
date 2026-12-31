@@ -103,7 +103,7 @@ func (h *handler) mutate(ctx context.Context, w *responseWriter, run runFunc) {
 		w.send(w.cancelled(ctx))
 	default:
 		response := w.undone(ctx, mutation, run, undoneByCommit)
-		response.hasErrors = true
+		response.hasErrors, response.errorType = true, commitFailed
 		w.send(response)
 	}
 }
@@ -117,7 +117,7 @@ func (w *responseWriter) whyUndo(ctx context.Context, mutation *resolver.Mutatio
 		return func() answer { return w.cancelled(ctx) }
 	}
 	if neverRan(result) {
-		return func() answer { return w.invalid(http.StatusUnprocessableEntity, result.Errors) }
+		return func() answer { return w.invalid(http.StatusUnprocessableEntity, operationInvalid, result.Errors) }
 	}
 	if result.HasErrors() {
 		return func() answer { return w.withoutData(result.Errors) }

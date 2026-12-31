@@ -2,6 +2,7 @@ package gqlhandler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,6 +15,8 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -55,12 +58,28 @@ func (o *observation) describe(ctx context.Context, request *gqlrequest.Analysis
 	return logging.WithLogger(ctx, logging.FromContext(ctx).WithFields(fields...))
 }
 
-func (o *observation) finish(hasErrors bool) {
+func (o *observation) finish(response *responseWriter) {
 	if o.metrics != nil {
-		o.metrics.RecordRequest(o.ctx, time.Since(o.start), hasErrors, o.operationType)
+		o.metrics.RecordRequest(o.ctx, time.Since(o.start), response.hasErrors, o.operationType)
 		o.metrics.DecrementActiveRequests(o.ctx)
 	}
+	if response.hasErrors {
+		o.traceFailure(response.errorType, response.refused)
+	}
 	o.span.End()
+}
+
+// traceFailure records that the request failed, and why. It leaves out the error's message, which can have values that the
+// client sent.
+func (o *observation) traceFailure(errorType string, refused bool) {
+	if errorType == otherError && errors.Is(o.ctx.Err(), context.Canceled) {
+		errorType = requestCancelled
+	}
+	o.span.SetStatus(codes.Error, "")
+	o.span.SetAttributes(semconv.ErrorTypeKey.String(errorType))
+	if refused {
+		o.span.SetAttributes(attribute.Bool("graphql.request.refused", true))
+	}
 }
 
 // describeBatching records how often a batch had already loaded what a field needed.

@@ -13,12 +13,25 @@ import (
 	"github.com/graphql-go/graphql/gqlerrors"
 )
 
-// responseWriter sends the one response to a request, and remembers whether it had errors. Every GraphQL response goes
-// through it.
+// These say in traces why a request failed, when the response has no code for it. They must never depend on what a client
+// sent. They are listed in docs/reference/observability.md.
+const (
+	syntaxError      = "SYNTAX_ERROR"
+	validationFailed = "VALIDATION_FAILED"
+	operationInvalid = "OPERATION_INVALID"
+	requestCancelled = "REQUEST_CANCELLED"
+	commitFailed     = "COMMIT_FAILED"
+	internalError    = "INTERNAL_ERROR"
+	otherError       = "_OTHER" // OpenTelemetry's name for an error without a better one
+)
+
+// responseWriter sends the one response to a request, and remembers how it ended. Every GraphQL response goes through it.
 type responseWriter struct {
 	http.ResponseWriter
 	resultType, refusalType string
 	hasErrors               bool
+	errorType               string // for traces, if it has errors
+	refused                 bool   // with a 4xx, so nothing ran
 
 	lifted      bool // there is no write deadline until something is sent
 	sendTimeout time.Duration
@@ -52,6 +65,7 @@ type answer struct {
 	mediaType string
 	body      any
 	hasErrors bool
+	errorType string // for traces, if it has errors
 }
 
 // refuse answers a request that breaks one of our own rules.
@@ -59,16 +73,16 @@ func (w *responseWriter) refuse(err *gqlrequest.Error) {
 	if err.Allow != "" {
 		w.Header().Set("Allow", err.Allow)
 	}
-	w.send(answer{err.Status, w.refusalType, err.Body(), true})
+	w.send(answer{err.Status, w.refusalType, err.Body(), true, err.Code})
 }
 
 // invalid is the answer to a request with an invalid query. There is no data, because that would mean that the query
 // ran.
-func (w *responseWriter) invalid(status int, errs []gqlerrors.FormattedError) answer {
+func (w *responseWriter) invalid(status int, errorType string, errs []gqlerrors.FormattedError) answer {
 	gqlvalidate.TrimMessages(errs)
 	return answer{status, w.refusalType, struct {
 		Errors []gqlerrors.FormattedError `json:"errors"`
-	}{errs}, true}
+	}{errs}, true, errorType}
 }
 
 // result is the answer to a query that was given to graphql-go to run. If it finished without errors, it doesn't matter
@@ -78,7 +92,7 @@ func (w *responseWriter) result(ctx context.Context, result *graphql.Result) ans
 		return w.cancelled(ctx)
 	}
 	if ctx.Err() == nil && neverRan(result) {
-		return w.invalid(http.StatusUnprocessableEntity, result.Errors)
+		return w.invalid(http.StatusUnprocessableEntity, operationInvalid, result.Errors)
 	}
 	return w.ran(result)
 }
@@ -86,7 +100,20 @@ func (w *responseWriter) result(ctx context.Context, result *graphql.Result) ans
 // ran is the answer with the result of an operation that did run.
 func (w *responseWriter) ran(result *graphql.Result) answer {
 	gqlvalidate.TrimMessages(result.Errors)
-	return answer{http.StatusOK, w.resultType, result, result.HasErrors()}
+	return answer{http.StatusOK, w.resultType, result, result.HasErrors(), firstCode(result.Errors)}
+}
+
+// firstCode is the first code in the errors of an operation that ran, or otherError if none has one.
+func firstCode(errs []gqlerrors.FormattedError) string {
+	for _, err := range errs {
+		if code, ok := err.Extensions["code"].(string); ok {
+			return code
+		}
+	}
+	if len(errs) > 0 {
+		return otherError
+	}
+	return ""
 }
 
 // neverRan reports whether graphql-go refused an operation before it ran any field, because it can't tell which one to
@@ -115,7 +142,7 @@ func (w *responseWriter) send(a answer) {
 
 // sendEncoded sends an answer that has already been encoded as body.
 func (w *responseWriter) sendEncoded(a answer, body []byte) {
-	w.hasErrors = a.hasErrors
+	w.hasErrors, w.errorType, w.refused = a.hasErrors, a.errorType, a.status/100 == 4
 	w.Header().Set("Content-Type", a.mediaType+"; charset=utf-8")
 	w.startDeadline()
 	w.WriteHeader(a.status)
@@ -124,7 +151,7 @@ func (w *responseWriter) sendEncoded(a answer, body []byte) {
 
 // fail answers a request when the server can't produce a GraphQL response.
 func (w *responseWriter) fail(message string) {
-	w.hasErrors = true
+	w.hasErrors, w.errorType = true, internalError
 	w.startDeadline()
 	http.Error(w, message, http.StatusInternalServerError)
 }

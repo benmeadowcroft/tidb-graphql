@@ -45,38 +45,43 @@ As in [PLAN-021](PLAN-021-stored-keys.md), IDs and cursors hold the stored value
 **IDs**
 
 1. A `UUID` stored as binary keeps the ID it has today, the base64 of its bytes. `ParsePKValue` accepts that as well as the UUID's text. The two can't be confused, because base64 of 16 bytes has 24 characters and a UUID's text has at least 32.
-2. A `UUID` stored as text is written as the stored text, `["Texts","12345678-…"]`. This is the form that the reader, and an unmapped column, already use. Today's ID for these rows, base64 of the text, is accepted too: it has 48
-   characters, more than any form of a UUID's text.
-3. For a `UUID` stored as text, `ParsePKValue` returns the text it was given, once it is known to be a UUID. It no longer changes it to lowercase, because the stored value may be uppercase.
+2. A `UUID` stored as text is written as the stored text, `["Texts","12345678-…"]`, however it is spelled. This is the form that the reader, and an unmapped column, already use. Today's ID for these rows, base64 of the text, is still
+   refused, as it is everywhere today.
+3. For a `UUID` stored as text, `ParsePKValue` returns the text it was given, once it is known to be a UUID. It no longer changes it to lowercase with hyphens, because the stored value may be spelled another way.
 4. `YEAR` is read as an integer.
 5. So an ID doesn't depend on whether the column is mapped to `UUID`, and adding or removing the mapping keeps the IDs that were right.
 
 **Cursors**
 
-6. A binary value is written as `base64:` and its base64. A cursor for a binary column without that prefix is refused. An old one that happens to be valid base64 would otherwise mean another value. This is the approach used for `BIT`.
+6. A binary value is written as its base64, with no marker. The reader already expects that. Nearly every old cursor for a binary column is still refused, as today, because its bytes aren't valid base64. One that happens to be valid base64 is misread,
+   as today, so paging can resume in the wrong place. That can happen only with a cursor from before the upgrade, and not for a binary `UUID`, whose length would be wrong. Ben accepted this.
 7. Times are written with their fraction (`RFC3339Nano`). A time without a fraction gives the same text as today, and the reader already accepts both.
 8. A `UUID` stored as text is written as it is today, and point 3 fixes the reading.
 
 **Writes**
 
-9. In a create, `connect` adds the stored key to the values of the `INSERT` after the client's input has been checked and converted, as nested creates already do for the parent's key. It no longer passes through the input conversion.
-   The connected values are gathered by column first, so that two relationships which share a column still give it once.
+9. In a create, `connect` still puts the key in the same map as the client's scalar fields, so the checks for required columns, and for two inputs that give the same column, stay as they are. The key is marked as a stored value, and the input
+   conversion passes a marked `UUID` through unchanged. Every other type is converted as today, which `SET` needs. Nested creates use the same code.
 10. A created row is looked up by the values that were inserted, not by the input.
 
 **What clients can notice**
 
-- IDs and cursors that work today stay the same and keep working, apart from a cursor with bytes that are valid base64, which is refused. Paging then restarts from the first page.
-- The `id` of a row whose `UUID` is stored as text changes. No operation accepts the old one today. After this change every operation accepts both, but a client that caches by `id` sees a new one.
-- A hand-written ID or cursor with a `UUID` in another case than the stored text no longer matches it, if the collation is case-sensitive.
+- IDs and cursors that work today stay the same and keep working.
+- The `id` of a row whose `UUID` is stored as text changes. No operation accepts the old one, today or afterwards. A client that caches by `id` sees a new one.
+- A hand-written ID or cursor with a `UUID` that is spelled differently from the stored text no longer matches it, if the collation is case-sensitive or the hyphens differ.
+- Filters and unique selectors, such as `where: { code: { eq: … } }`, still change a `UUID` to lowercase with hyphens. So they still don't find a row stored in another spelling. The docs will say so.
 - A cursor that lost its fraction is still accepted and resumes where it does today. The cursors after it are right.
+
+The PR title is `fix:`, as Ben decided. The description lists these points.
 
 ## Rejected options
 
+- **Mark new binary cursors,** with a prefix (the first draft) or with a cursor version of their own (Codex's choice). A version is the only one of the three that never misreads an old cursor. Ben chose plain base64 because it is the simplest, and he doesn't
+  expect such cursors to exist in practice.
+- **Accept today's ID for a `UUID` stored as text.** It has never worked, and recognising it needs a rule for each spelling.
 - **Write every `UUID` as its text, for binary storage too.** Easier to read, but it changes more IDs, and they would depend on the mapping.
-- **Keep today's ID for a `UUID` stored as text.** No ID changes, but the ID would differ from the one an unmapped column gives, and from the one a delete returns.
-- **Accept old binary cursors when they are valid base64.** They would sometimes resume in the wrong place without an error.
-- **Raise the cursor version.** It refuses every open cursor, including the ones that are right.
-- **Let the input conversion accept bytes, for `connect`.** It is smaller, but a stored uppercase `UUID` read from an ID would still be changed to lowercase.
+- **Add connected keys to the `INSERT` separately** (the first draft). Two relationships that share a column could then overwrite each other, and `SET` keys would miss a conversion they need.
+- **Let the input conversion accept bytes, for `connect`.** A stored uppercase `UUID` read from an ID would still be changed to lowercase.
 - **Fix `ENUM`, `SET`, `FLOAT` and nulls here.** They need different SQL, and a check that the index is still used. This plan would become much larger.
 
 ## Steps
@@ -85,26 +90,36 @@ As in [PLAN-021](PLAN-021-stored-keys.md), IDs and cursors hold the stored value
 2. IDs and cursors: points 1 to 8, in `internal/nodeid` and `internal/cursor`.
 3. Writes: points 9 and 10, in `internal/resolver/mutation.go`.
 4. `TestParsePKValue_UUIDText` expects lowercase from an uppercase ID. Change it to expect the same text. No other existing test should need a change.
-5. Docs: in `docs/reference/graphql-schema.md`, how these keys are written in an ID, and which old cursors are refused.
+5. Docs: in `docs/reference/graphql-schema.md`, how these keys are written in an ID, and that filters and unique selectors look for a `UUID` in lowercase with hyphens.
 
 ## Validation
 
 New tests check the rows and the stored data, not only that there is no error. They run on v8.5.5 and v8.5.8.
 
-- **Paging.** Every included type, as a key and as an `orderBy` column, forward and backward in pages of one, visits each row once. Values include uppercase UUIDs, empty and base64-like `VARBINARY`, bytes that aren't valid UTF-8, and times that
+- **Paging.** Every included type, as a key and as an `orderBy` column, forward and backward in pages of one, visits each row once. Values include UUIDs in uppercase and without hyphens, empty and base64-like `VARBINARY`, bytes that aren't valid UTF-8, and times that
   differ only in the fraction. Also vector search at equal distance with a binary key, and a composite key.
 - **IDs.** Each row is found, updated, deleted and connected by its own `id`, `node(id:)` works, and no other row changes. Query, create, update and delete return the same `id` for a row.
-- **Existing IDs and cursors.** Fixed strings from today: the IDs of a binary `UUID`, a `UUID` stored as text, and unmapped `Bytes` find their rows, and the first and last of these are still what the server gives. A cursor for a whole second is unchanged. An
-  old binary cursor is refused.
+- **Existing IDs and cursors.** Fixed strings from today: the IDs of a binary `UUID` and of unmapped `Bytes` find their rows, and are still what the server gives. A cursor for a whole second is unchanged. An old cursor for a binary `UUID`, and one with
+  bytes that aren't base64, are refused.
 - **Mappings.** IDs and cursors from a mapped column work when it is unmapped, and the reverse, for binary and text storage.
-- **Writes.** Create, create with children, `connect` by `id` and by a unique key, `connect` in a nested create, and many-to-many `connect`, for binary, lowercase and uppercase `UUID` keys. Two relationships that share a column.
+- **Writes.** Create, create with children, `connect` by `id` and by a unique key, `connect` in a nested create, and many-to-many `connect`, for `UUID` keys that are binary, lowercase, uppercase and without hyphens. `connect` by a unique key with a `SET` key.
+- **Checks that must stay.** Two `connect` fields that share a column are refused, with the same and with different values, in a create and in a nested create. So is a `connect` with a scalar for the same column, and a missing required key. When a nested
+  create or a many-to-many `connect` fails, nothing is stored.
 - **Bad input.** An ID that isn't a UUID, or has base64 of the wrong length, is refused.
 - **Nothing else changes.** All other tests pass unedited, including the ones from PLAN-021.
 - `just fmt tidy vet lint test-race` and `just test-integration-local-full` pass.
 
-A throwaway version of this design, outside the repository, put every case in the table right on both versions, and the tests for writes and mappings too. The unit tests all passed except the one in step 4. It didn't cover vector search,
-composite keys, `node(id:)` or two relationships that share a column.
+A throwaway version of this design, outside the repository, put every case in the table right on both versions, along with the writes. `connect` with a `SET` key works, and two `connect` fields that share a column are refused, both as on `main`. The unit
+tests all passed except the one in step 4. It didn't cover vector search, composite keys, `node(id:)`, `connect` without hyphens, or shared columns and failures in nested creates.
 
 ## Reviews
+
+- 2026-12-31, Codex, read-only, plan review, file SHA-256 `7a246d89…`, base `44e2f4e`: changes required. It would choose the same design except for cursors, where it would give those with a binary column their own version. Findings:
+  - P1, waived by Ben: an old binary cursor could be misread. It was about a prefix that could collide. The prefix is gone, and the risk that remains is described in point 6.
+  - P1, fixed: two `connect` fields that share a column could overwrite each other. The existing check is kept, and tested.
+  - P1, fixed: skipping the conversion for every connected value would break `SET` keys. It is skipped for `UUID` only.
+  - P2, fixed: UUIDs stored without hyphens were missed, and the limits of filters weren't stated.
+  - It also suggested a `fix!:` title. Ben decided on `fix:`.
+- 2026-12-31, Ben decided in the Claude Code session: "yes, use plain base64". He had been told that an old binary cursor could occasionally resume in the wrong place after the upgrade. He also agreed to the wider scope. This doesn't approve the plan.
 
 ## Outcome

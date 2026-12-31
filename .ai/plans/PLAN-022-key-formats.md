@@ -61,15 +61,16 @@ As in [PLAN-021](PLAN-021-stored-keys.md), IDs and cursors hold the stored value
 **Writes**
 
 9. In a create, `connect` still puts the key in the same map as the client's scalar fields, so the checks for required columns, and for two inputs that give the same column, stay as they are. The key is marked as a stored value, and the input
-   conversion passes a marked `UUID` through unchanged. Every other type is converted as today, which `SET` needs. Nested creates use the same code.
+   conversion checks that a marked `UUID` is one, as today, and then keeps its bytes or spelling. The check matters when only the foreign key is mapped to `UUID`, because the parent's key can then be any text. Every other type is converted
+   as today, which `SET` needs. Nested creates use the same code.
 10. A created row is looked up by the values that were inserted, not by the input.
 
 **What clients can notice**
 
-- IDs and cursors that work today stay the same and keep working.
+- IDs and cursors that the server gives today, and that work, stay the same and keep working.
 - The `id` of a row whose `UUID` is stored as text changes. No operation accepts the old one, today or afterwards. A client that caches by `id` sees a new one.
-- A hand-written ID or cursor with a `UUID` that is spelled differently from the stored text no longer matches it, if the collation is case-sensitive or the hyphens differ.
-- Filters and unique selectors, such as `where: { code: { eq: … } }`, still change a `UUID` to lowercase with hyphens. So they still don't find a row stored in another spelling. The docs will say so.
+- A hand-written ID or cursor for a `UUID` stored as text is used as it is spelled. Today it is changed to lowercase with hyphens first. So one that works today can find nothing, or another row if the table has the same `UUID` in both spellings.
+- Filters and unique selectors, such as `where: { code: { eq: … } }`, still change a `UUID` to lowercase with hyphens. So they still miss a row stored in another spelling, unless only the case differs and the collation ignores case. The docs will say so.
 - A cursor that lost its fraction is still accepted and resumes where it does today. The cursors after it are right.
 
 The PR title is `fix:`, as Ben decided. The description lists these points.
@@ -90,7 +91,7 @@ The PR title is `fix:`, as Ben decided. The description lists these points.
 2. IDs and cursors: points 1 to 8, in `internal/nodeid` and `internal/cursor`.
 3. Writes: points 9 and 10, in `internal/resolver/mutation.go`.
 4. `TestParsePKValue_UUIDText` expects lowercase from an uppercase ID. Change it to expect the same text. No other existing test should need a change.
-5. Docs: in `docs/reference/graphql-schema.md`, how these keys are written in an ID, and that filters and unique selectors look for a `UUID` in lowercase with hyphens.
+5. Docs: in `docs/reference/graphql-schema.md`, how these keys are written in an ID, and that a hand-written ID needs the stored spelling, and that filters and unique selectors look for a `UUID` in lowercase with hyphens.
 
 ## Validation
 
@@ -103,6 +104,7 @@ New tests check the rows and the stored data, not only that there is no error. T
   bytes that aren't base64, are refused.
 - **Mappings.** IDs and cursors from a mapped column work when it is unmapped, and the reverse, for binary and text storage.
 - **Writes.** Create, create with children, `connect` by `id` and by a unique key, `connect` in a nested create, and many-to-many `connect`, for `UUID` keys that are binary, lowercase, uppercase and without hyphens. `connect` by a unique key with a `SET` key.
+- **Only one side mapped.** `connect` by `id` and by a unique key, with only the key or only the foreign key mapped to `UUID`, for binary and text storage. If the parent's key isn't a UUID and the foreign key is mapped, it is refused.
 - **Checks that must stay.** Two `connect` fields that share a column are refused, with the same and with different values, in a create and in a nested create. So is a `connect` with a scalar for the same column, and a missing required key. When a nested
   create or a many-to-many `connect` fails, nothing is stored.
 - **Bad input.** An ID that isn't a UUID, or has base64 of the wrong length, is refused.
@@ -110,7 +112,7 @@ New tests check the rows and the stored data, not only that there is no error. T
 - `just fmt tidy vet lint test-race` and `just test-integration-local-full` pass.
 
 A throwaway version of this design, outside the repository, put every case in the table right on both versions, along with the writes. `connect` with a `SET` key works, and two `connect` fields that share a column are refused, both as on `main`. The unit
-tests all passed except the one in step 4. It didn't cover vector search, composite keys, `node(id:)`, `connect` without hyphens, or shared columns and failures in nested creates.
+tests all passed except the one in step 4. It didn't cover vector search, composite keys, `node(id:)`, `connect` without hyphens or with one side mapped, or shared columns and failures in nested creates.
 
 ## Reviews
 
@@ -121,5 +123,8 @@ tests all passed except the one in step 4. It didn't cover vector search, compos
   - P2, fixed: UUIDs stored without hyphens were missed, and the limits of filters weren't stated.
   - It also suggested a `fix!:` title. Ben decided on `fix:`.
 - 2026-12-31, Ben decided in the Claude Code session: "yes, use plain base64". He had been told that an old binary cursor could occasionally resume in the wrong place after the upgrade. He also agreed to the wider scope. This doesn't approve the plan.
+- 2026-12-31, Codex, read-only, review of the changes, file SHA-256 `128e3497…`, base `44e2f4e`: changes required. The earlier findings are dealt with. Both new ones are fixed as it asked:
+  - P1: with only the foreign key mapped to `UUID`, `connect` could store a key that isn't a UUID. The check stays.
+  - P2: two statements about what clients notice were too broad, on hand-written IDs and on filters.
 
 ## Outcome

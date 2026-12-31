@@ -1,6 +1,12 @@
 package gqlrequest
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/graphql-go/graphql/language/parser"
+)
 
 func TestAnalyzeEnvelope_Metadata(t *testing.T) {
 	tests := []struct {
@@ -250,4 +256,85 @@ func TestAnalyzeEnvelope_AsOfOffsetDefaults(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Two operations that differ only in the order of their selections have the same shape.
+func TestShapeDoesNotDependOnOrder(t *testing.T) {
+	const fragments = " fragment F on Q { x { y } } fragment G on Q { g { ...F } ...F }"
+	for name, tt := range map[string]struct {
+		selections    []string
+		fields, depth int
+	}{
+		"used at two depths":         {[]string{"...F", "a { b { ...F } }"}, 4, 4},
+		"used inside a fragment":     {[]string{"...F", "...G", "a { ...G }"}, 4, 4},
+		"used in inline fragments":   {[]string{"... on Q { ...F }", "a { ... { b { ...F } } }", "c"}, 5, 4},
+		"used twice at one depth":    {[]string{"a { ...F }", "b { ...F }"}, 4, 3},
+		"a deeper field without it":  {[]string{"...F", "a { b { c { d { e } } } }"}, 7, 5},
+		"a fragment that is missing": {[]string{"a { ...Missing }", "b"}, 2, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			permute(tt.selections, func(selections []string) {
+				query := "{ " + strings.Join(selections, " ") + " }" + fragments
+				a := AnalyzeEnvelope(Envelope{Query: query}, DefaultLimits())
+				if a.Operation == nil {
+					t.Fatalf("%s wasn't analysed: %+v", query, a)
+				}
+				if a.FieldCount != tt.fields || a.SelectionDepth != tt.depth {
+					t.Errorf("%s has %d fields and a depth of %d, want %d and %d", query, a.FieldCount, a.SelectionDepth, tt.fields, tt.depth)
+				}
+			})
+		})
+	}
+}
+
+// The selection limit refuses a query like the first one before its shape is counted, so this calls the count directly.
+func TestShapeWalksEachFragmentOnce(t *testing.T) {
+	var doubling strings.Builder
+	doubling.WriteString("{ ...F0 }")
+	for i := range 40 {
+		fmt.Fprintf(&doubling, " fragment F%d on T { a { ...F%d } b { ...F%d } }", i, i+1, i+1)
+	}
+	doubling.WriteString(" fragment F40 on T { a }")
+
+	for name, tt := range map[string]struct {
+		query         string
+		fields, depth int // a depth of 0 isn't checked
+	}{
+		"each uses the next twice": {doubling.String(), 81, 41},
+		// These are always invalid, so the walk only has to end.
+		"uses itself":    {"{ ...F } fragment F on T { a { ...F } }", 1, 0},
+		"use each other": {"{ ...F } fragment F on T { a { ...G } } fragment G on T { b { ...F ...G } }", 2, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc, err := parser.Parse(parser.ParseParams{Source: tt.query})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op, err := selectOperation(doc, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fields, depth := countFieldsAndDepth(op.SelectionSet, buildFragmentMap(doc))
+			if fields != tt.fields || (tt.depth != 0 && depth != tt.depth) {
+				t.Fatalf("%d fields and a depth of %d, want %d and %d", fields, depth, tt.fields, tt.depth)
+			}
+		})
+	}
+}
+
+// permute calls f with every order of items.
+func permute(items []string, f func([]string)) {
+	var from func(int)
+	from = func(i int) {
+		if i == len(items) {
+			f(items)
+			return
+		}
+		for j := i; j < len(items); j++ {
+			items[i], items[j] = items[j], items[i]
+			from(i + 1)
+			items[i], items[j] = items[j], items[i]
+		}
+	}
+	from(0)
 }

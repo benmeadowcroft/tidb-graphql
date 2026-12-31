@@ -86,9 +86,7 @@ func AnalyzeEnvelope(env Envelope, limits Limits) *Analysis {
 	analysis.VariableCount = len(op.VariableDefinitions)
 	analysis.ValidationTime = time.Now().UTC()
 
-	fields, depth := countFieldsAndDepth(op.SelectionSet, analysis.Fragments, 1, map[string]bool{})
-	analysis.FieldCount = fields
-	analysis.SelectionDepth = depth
+	analysis.FieldCount, analysis.SelectionDepth = countFieldsAndDepth(op.SelectionSet, analysis.Fragments)
 	analysis.OperationHash, analysis.HashError = operationHash(env.Query, doc, op, analysis.Fragments)
 
 	variables, err := env.exactVariables()
@@ -147,47 +145,58 @@ func selectOperation(doc *ast.Document, operationName string) (*ast.OperationDef
 	return nil, fmt.Errorf("operationName is required when request has multiple operations")
 }
 
-func countFieldsAndDepth(selectionSet *ast.SelectionSet, fragments map[string]*ast.FragmentDefinition, currentDepth int, visited map[string]bool) (fields, maxDepth int) {
-	if selectionSet == nil {
-		return 0, currentDepth - 1
-	}
+// countFieldsAndDepth describes the shape of an operation for traces. The limits count separately. Each fragment's fields
+// count once, however often it is used, and its depth counts everywhere it is used.
+//
+// It runs before validation, so its cost must stay proportional to the size of the document.
+func countFieldsAndDepth(selectionSet *ast.SelectionSet, fragments map[string]*ast.FragmentDefinition) (fields, depth int) {
+	counter := shapeCounter{fragments: fragments, depths: map[string]int{}}
+	return counter.count(selectionSet)
+}
 
-	maxDepth = currentDepth
-	for _, selection := range selectionSet.Selections {
-		switch sel := selection.(type) {
+// shapeCounter walks each fragment once, and remembers how deep it is.
+type shapeCounter struct {
+	fragments map[string]*ast.FragmentDefinition
+	depths    map[string]int
+}
+
+func (c *shapeCounter) count(set *ast.SelectionSet) (fields, depth int) {
+	if set == nil {
+		return 0, 0
+	}
+	depth = 1
+	for _, selection := range set.Selections {
+		var innerFields, innerDepth int
+		switch selection := selection.(type) {
 		case *ast.Field:
-			fields++
-			if sel.SelectionSet != nil {
-				nestedFields, nestedDepth := countFieldsAndDepth(sel.SelectionSet, fragments, currentDepth+1, visited)
-				fields += nestedFields
-				if nestedDepth > maxDepth {
-					maxDepth = nestedDepth
-				}
-			}
+			innerFields, innerDepth = c.count(selection.SelectionSet)
+			innerFields++
+			innerDepth++
 		case *ast.InlineFragment:
-			nestedFields, nestedDepth := countFieldsAndDepth(sel.SelectionSet, fragments, currentDepth, visited)
-			fields += nestedFields
-			if nestedDepth > maxDepth {
-				maxDepth = nestedDepth
-			}
+			innerFields, innerDepth = c.count(selection.SelectionSet)
 		case *ast.FragmentSpread:
-			name := ""
-			if sel.Name != nil {
-				name = sel.Name.Value
-			}
-			if name == "" || visited[name] {
-				continue
-			}
-			visited[name] = true
-			if fragment, ok := fragments[name]; ok && fragment != nil {
-				nestedFields, nestedDepth := countFieldsAndDepth(fragment.SelectionSet, fragments, currentDepth, visited)
-				fields += nestedFields
-				if nestedDepth > maxDepth {
-					maxDepth = nestedDepth
-				}
-			}
+			innerFields, innerDepth = c.countFragment(selection)
 		}
+		fields += innerFields
+		depth = max(depth, innerDepth)
 	}
+	return fields, depth
+}
 
-	return fields, maxDepth
+// countFragment returns no fields for a fragment that has already been counted.
+func (c *shapeCounter) countFragment(spread *ast.FragmentSpread) (fields, depth int) {
+	if spread.Name == nil {
+		return 0, 0
+	}
+	name := spread.Name.Value
+	if depth, known := c.depths[name]; known {
+		return 0, depth
+	}
+	// A fragment that includes itself finds this zero. Validation rejects it.
+	c.depths[name] = 0
+	if fragment := c.fragments[name]; fragment != nil {
+		fields, depth = c.count(fragment.SelectionSet)
+	}
+	c.depths[name] = depth
+	return fields, depth
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -317,6 +318,9 @@ func TestObservability(t *testing.T) {
 		}
 	}
 	require.Len(t, executions, len(tests)+1)
+	for i, tt := range tests {
+		assert.Equal(t, tt.hasErrors, executions[i].Status().Code == codes.Error, "%s: the span must agree with the metrics", tt.name)
+	}
 	first := attribute.NewSet(executions[0].Attributes()...)
 	for key, value := range map[attribute.Key]string{
 		"graphql.operation.requested_name": "Q", "graphql.operation.name": "Q", "graphql.operation.type": "query",

@@ -61,11 +61,35 @@ Common GraphQL span attributes:
 - `graphql.operation.type`: `query`, `mutation`, or `subscription` when operation selection succeeds.
 - `graphql.operation.hash`: SHA-256 hash of the selected operation and the fragments it uses. Formatting and comments that leave the parsed operation unchanged don't change it, and neither do unused fragments or other operations in the document. An operation that uses an undefined fragment has no hash. Values can change between server versions, so update any saved search that filters on a specific hash after upgrading.
 - `graphql.document.size_bytes`: size of the GraphQL document text in bytes.
-- `graphql.query.field_count`, `graphql.query.depth`, `graphql.query.variable_count`: query-shape metadata.
+- `graphql.query.field_count`: fields in the operation and the fragments it uses. Each fragment counts once, however often it is used.
+- `graphql.query.depth`: the most fields inside each other, counting a fragment everywhere it is used. Every field counts, so it can be higher than the depth that [`graphql_max_depth`](endpoints.md#operation-limits) limits.
+- `graphql.query.variable_count`: variables that the operation declares.
 - `auth.role`: active request role when role schemas are enabled.
 - `schema.fingerprint`: active schema snapshot fingerprint.
 
 `schema.fingerprint` and `graphql.operation.hash` are orthogonal: one identifies the serving schema version, the other identifies request operation text.
+
+### Failed requests
+
+The `graphql.execute` span has the status `Error` when the response has errors, or when the server couldn't answer. That is the same rule as `has_errors` in the metrics. It then also has:
+
+- `error.type`: why it failed, from the table below.
+- `graphql.request.refused`: `true` if the request was refused with a 4xx status, so none of it ran. Use it to leave clients' mistakes out of an alert.
+
+| `error.type` | Meaning |
+|---|---|
+| A code from the response, such as `BAD_REQUEST`, `QUERY_TOO_LARGE`, `QUERY_LIMIT_EXCEEDED` or `REQUEST_TIMEOUT` | See [request limits](endpoints.md#request-limits), [operation limits](endpoints.md#operation-limits) and [time limit](endpoints.md#time-limit). If several errors have a code, it is the first |
+| `SYNTAX_ERROR` | The query can't be parsed |
+| `VALIDATION_FAILED` | The query doesn't fit the schema that the role can see |
+| `OPERATION_INVALID` | The operation can't be started, for example because its name is unknown or a variable has the wrong value |
+| `COMMIT_FAILED` | The database refused to save a mutation, so nothing was saved |
+| `REQUEST_CANCELLED` | The client went away before the answer |
+| `INTERNAL_ERROR` | The server failed, usually with HTTP 500 |
+| `_OTHER` | A field failed, and its error has no code |
+
+The span never has the error's message, because it can repeat values that the client sent. The client gets the message, and an `X-Request-ID` header that is also `http.request_id` on the HTTP span.
+
+A mutation that returns only a typed error, such as `ConflictError`, isn't marked. The span of its resolver has the result.
 
 ## SQL commenter
 

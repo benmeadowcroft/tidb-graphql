@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"time"
 
@@ -121,7 +122,51 @@ func ValidateOperation(op *ast.OperationDefinition, fragments map[string]*ast.Fr
 		fragments = map[string]*ast.FragmentDefinition{}
 	}
 	visited := map[string]bool{}
+	variables = validationVariables(op.VariableDefinitions, variables)
 	return validateSelectionSet(op.GetSelectionSet(), string(op.Operation), rootFieldDepth, fragments, visited, variables, now)
+}
+
+// Early validation runs before graphql-go applies defaults. Keep the executor's
+// inputs intact and preserve the exact integer text for parseOffsetSeconds.
+func validationVariables(defs []*ast.VariableDefinition, supplied map[string]any) map[string]any {
+	var values map[string]any
+	for _, def := range defs {
+		if def == nil || def.DefaultValue == nil || def.Variable == nil || def.Variable.Name == nil {
+			continue
+		}
+		name := def.Variable.Name.Value
+		if _, present := supplied[name]; present {
+			continue // Explicit null also blocks the default.
+		}
+		typ, ok := def.Type.(*ast.Named)
+		if !ok || typ.Name == nil {
+			continue
+		}
+		var value any
+		switch literal := def.DefaultValue.(type) {
+		case *ast.IntValue:
+			if typ.Name.Value != "Int" {
+				continue
+			}
+			value = json.Number(literal.Value)
+		case *ast.StringValue:
+			if typ.Name.Value != "DateTime" {
+				continue
+			}
+			value = literal.Value
+		default:
+			continue
+		}
+		if values == nil {
+			values = make(map[string]any, len(supplied)+1)
+			maps.Copy(values, supplied)
+		}
+		values[name] = value
+	}
+	if values == nil {
+		return supplied
+	}
+	return values
 }
 
 func validateSelectionSet(selectionSet *ast.SelectionSet, operationType string, depth int, fragments map[string]*ast.FragmentDefinition, visited map[string]bool, variables map[string]any, now time.Time) error {

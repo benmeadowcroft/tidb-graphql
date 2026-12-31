@@ -222,3 +222,32 @@ func TestOperationHash_MultiOperationSelection(t *testing.T) {
 		t.Fatalf("expected different hashes for different selected operations")
 	}
 }
+
+func TestAnalyzeEnvelope_AsOfOffsetDefaults(t *testing.T) {
+	const (
+		invalidInt = "@asOf offsetSeconds must be an Int"
+		positive   = "@asOf offsetSeconds must be less than or equal to 0"
+	)
+	for _, tc := range []struct{ literal, want string }{
+		{"0", ""}, {"-2147483648", ""},
+		{"5", positive}, {"2147483647", positive},
+		{"-2147483649", invalidInt}, {"2147483648", invalidInt},
+		{"-1.0", invalidInt}, {`"-5"`, invalidInt},
+	} {
+		t.Run(tc.literal, func(t *testing.T) {
+			a := AnalyzeEnvelope(Envelope{
+				Query: "query($s: Int = " + tc.literal + ") { users @asOf(offsetSeconds: $s) { totalCount } }",
+			}, DefaultLimits())
+			if a.Operation == nil {
+				t.Fatalf("operation missing: %+v", a)
+			}
+			var got string
+			if a.Rejected != nil {
+				got = a.Rejected.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("rejection = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

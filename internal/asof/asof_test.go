@@ -192,3 +192,22 @@ func TestDecodeVariables(t *testing.T) {
 func directiveASTName() *ast.Name {
 	return &ast.Name{Value: DirectiveName}
 }
+
+func TestValidationVariablesKeepsSuppliedMapIntact(t *testing.T) {
+	decl := func(name, value string) *ast.VariableDefinition {
+		return &ast.VariableDefinition{
+			Variable:     &ast.Variable{Name: &ast.Name{Value: name}},
+			Type:         &ast.Named{Name: &ast.Name{Value: "Int"}},
+			DefaultValue: &ast.IntValue{Value: value},
+		}
+	}
+	defs := []*ast.VariableDefinition{decl("a", "-1"), decl("b", "-2"), decl("c", "-3")}
+	supplied := map[string]any{"b": json.Number("-4")}
+	got := validationVariables(defs, supplied)
+	if got["a"] != json.Number("-1") || got["b"] != json.Number("-4") || got["c"] != json.Number("-3") {
+		t.Fatalf("validation variables = %v", got)
+	}
+	if len(supplied) != 1 || supplied["b"] != json.Number("-4") {
+		t.Fatalf("supplied variables changed to %v", supplied)
+	}
+}

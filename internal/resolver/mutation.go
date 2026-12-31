@@ -2203,7 +2203,7 @@ func pkValuesFromArgs(table introspection.Table, pkCols []introspection.Column, 
 func encodeNodeID(table introspection.Table, pkCols []introspection.Column, pkValues map[string]interface{}) string {
 	values := make([]interface{}, len(pkCols))
 	for i, col := range pkCols {
-		values[i] = pkValues[col.Name]
+		values[i] = nodeid.EncodeValue(col, pkValues[col.Name])
 	}
 	return nodeid.Encode(introspection.GraphQLTypeName(table), values...)
 }

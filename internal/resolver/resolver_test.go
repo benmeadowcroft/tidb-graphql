@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"math"
 	"regexp"
 	"testing"
 	"time"
@@ -2474,14 +2475,31 @@ func TestConvertColumnValue_BytesPreserved(t *testing.T) {
 	assert.Equal(t, raw, converted)
 }
 
-func TestConvertColumnValue_BooleanCoercion(t *testing.T) {
+func TestConvertColumnValue_BooleanKeepsStoredValue(t *testing.T) {
 	col := introspection.Column{Name: "is_active", DataType: "tinyint", ColumnType: "tinyint(1)"}
 
-	assert.Equal(t, false, convertColumnValue(col, int64(0)))
-	assert.Equal(t, true, convertColumnValue(col, int64(1)))
-	assert.Equal(t, true, convertColumnValue(col, int64(2)))
-	assert.Equal(t, true, convertColumnValue(col, []byte("2")))
-	assert.Equal(t, false, convertColumnValue(col, "0"))
+	for _, tc := range []struct {
+		raw    any
+		stored int64
+		shown  bool
+	}{
+		{int64(0), 0, false}, {int64(1), 1, true}, {int64(2), 2, true}, {int64(-1), -1, true}, {[]byte("2"), 2, true}, {"0", 0, false},
+	} {
+		value := convertColumnValue(col, tc.raw)
+		assert.Equal(t, tc.stored, value)
+		assert.Equal(t, tc.shown, graphql.Boolean.Serialize(value))
+	}
+	assert.Nil(t, convertColumnValue(col, nil))
+}
+
+func TestConvertColumnValue_Bit(t *testing.T) {
+	col := introspection.Column{Name: "mask", DataType: "bit", ColumnType: "bit(64)"}
+
+	assert.Equal(t, uint64(0), convertColumnValue(col, []byte{0}))
+	assert.Equal(t, uint64(49), convertColumnValue(col, []byte("1")))
+	assert.Equal(t, uint64(0x0102), convertColumnValue(col, []byte{1, 2}))
+	assert.Equal(t, uint64(math.MaxUint64), convertColumnValue(col, []byte{255, 255, 255, 255, 255, 255, 255, 255}))
+	assert.Nil(t, convertColumnValue(col, nil))
 }
 
 func TestConvertColumnValue_EnumCoercion(t *testing.T) {

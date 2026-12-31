@@ -57,6 +57,9 @@ func keyCast(col introspection.Column) (string, error) {
 			return "", errKeyType
 		}
 		return fmt.Sprintf("DECIMAL(%d,%d)", p, s), nil
+	case "bit":
+		// Compare as a number, not as the text of its bytes.
+		return "UNSIGNED", nil
 	case "":
 		return "", errKeyType
 	default:

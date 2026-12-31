@@ -375,19 +375,11 @@ func checkBatchKeyType(t *testing.T, name string, schema graphql.Schema, executo
 		{"{ owners { nodes { label pets { nodes { databaseId } } } } }", `{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":12}]}}]}}`},
 		{"{ pets { nodes { owner { label } } } }", `{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}}]}}`},
 	} {
-		// Existing BIT bindings compare both byte strings to zero. Preserve
-		// the direct behaviour until raw keys are handled separately.
-		if name == "bit" {
+		// These have a third row, with the key 2.
+		if name == "bit" || name == "boolean" {
 			q.expected = []string{
-				`{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":11}]}},{"label":30,"pets":{"nodes":[{"databaseId":11}]}}]}}`,
-				`{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":10}},{"owner":{"label":10}}]}}`,
-			}[direction]
-		}
-		// The existing boolean conversion maps both 1 and 2 to true.
-		if name == "boolean" {
-			q.expected = []string{
-				`{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":12}]}},{"label":30,"pets":{"nodes":[{"databaseId":12}]}}]}}`,
-				`{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}},{"owner":{"label":20}}]}}`,
+				`{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":11}]}},{"label":20,"pets":{"nodes":[{"databaseId":12}]}},{"label":30,"pets":{"nodes":[{"databaseId":13}]}}]}}`,
+				`{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}},{"owner":{"label":30}}]}}`,
 			}[direction]
 		}
 		for i, ctx := range []context.Context{context.Background(), resolver.NewBatchingContext(context.Background())} {

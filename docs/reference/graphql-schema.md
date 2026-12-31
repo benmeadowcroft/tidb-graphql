@@ -78,6 +78,12 @@ Primary key columns named `id` are renamed to `databaseId` in the GraphQL schema
 conflict with the Node `id` field.
 
 Global IDs are base64-encoded JSON arrays of the form `["TypeName", pk1, pk2, ...]`.
+A `tinyint(1)` key shown as `Boolean` is written as `false` for 0, `true` for 1, and its number for any other value.
+A `bit` key is written as its number.
+
+In v0.14.0 and earlier, every `tinyint(1)` key other than 0 was written as `true`, and `bit` keys were written in a form that couldn't be read back correctly:
+- An old ID or cursor that says `true` for another `tinyint(1)` value now means the row with 1. Fetch the row again to get its own ID.
+- Old IDs and cursors with a `bit` value are refused. Fetch the rows again, and restart paging from the first page.
 
 ## Relationships
 
@@ -193,6 +199,7 @@ For task-oriented examples, see [Query aggregates](../how-to/query-aggregates.md
 SQL types are mapped to GraphQL scalars:
 
 - `int`, `serial` -> `Int`
+- `bit` -> `Int` (values above 2147483647 can't be shown)
 - `bigint` -> `BigInt` (custom scalar, serialized as a string)
 - `float`, `double` -> `Float`
 - `decimal`, `numeric` -> `Decimal` (custom scalar, serialized as a string)
@@ -212,6 +219,9 @@ UUID mapping is explicit via config (`type_mappings.uuid_columns`): matched SQL 
 
 Tinyint mapping is configurable via `type_mappings.tinyint1_boolean_columns` and `type_mappings.tinyint1_int_columns`.
 When both patterns match the same column, `tinyint1_int_columns` takes precedence.
+
+A `Boolean` field shows `false` for 0 and `true` for any other stored value. Filters compare the stored value, so `eq: true` matches only 1. Relationships, IDs and cursors use the stored value too.
+Map the column to `Int` to see or filter other values.
 
 Breaking change note:
 - Legacy filters using numeric booleans like `eq: 1` / `eq: 0` on `tinyint(1)` columns must be updated to `eq: true` / `eq: false`.

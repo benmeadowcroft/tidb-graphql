@@ -24,6 +24,25 @@ type payloadV2 struct {
 	Values     []string `json:"vals"`
 }
 
+// bitPrefix marks a BIT value. Cursors up to v0.14.0 held its bytes as text, so "1" could be the key 49. A BIT has at most 8 bytes, so
+// none of those can start with this.
+const bitPrefix = "unsigned:"
+
+// EncodeValue returns a row's stored value in the form that EncodeCursor needs for that column.
+func EncodeValue(col introspection.Column, value interface{}) interface{} {
+	if introspection.IsBit(col) && value != nil {
+		return bitPrefix + coerceToString(value)
+	}
+	return nodeid.EncodeValue(col, value)
+}
+
+func parseValue(col introspection.Column, value string) (interface{}, error) {
+	if number, ok := strings.CutPrefix(value, bitPrefix); ok && introspection.IsBit(col) {
+		return nodeid.ParsePKValue(col, json.Number(number))
+	}
+	return nodeid.ParsePKValue(col, value)
+}
+
 // EncodeCursor builds an opaque cursor from type name, orderBy key, directions, and column values.
 // Values are string-coerced for JSON safety (avoids float64→int64 precision loss).
 func EncodeCursor(typeName, orderByKey string, directions []string, values ...interface{}) string {
@@ -111,7 +130,7 @@ func ParseCursorValues(stringVals []string, columns []introspection.Column) ([]i
 	}
 	result := make([]interface{}, len(stringVals))
 	for i, sv := range stringVals {
-		parsed, err := nodeid.ParsePKValue(columns[i], sv)
+		parsed, err := parseValue(columns[i], sv)
 		if err != nil {
 			return nil, fmt.Errorf("invalid cursor value for %s: %w", columns[i].Name, err)
 		}
@@ -132,7 +151,7 @@ func ParseVectorCursorValues(stringVals []string, pkColumns []introspection.Colu
 	}
 	pkValues := make([]interface{}, len(pkColumns))
 	for i := range pkColumns {
-		parsed, err := nodeid.ParsePKValue(pkColumns[i], stringVals[i+1])
+		parsed, err := parseValue(pkColumns[i], stringVals[i+1])
 		if err != nil {
 			return 0, nil, fmt.Errorf("invalid cursor value for %s: %w", pkColumns[i].Name, err)
 		}

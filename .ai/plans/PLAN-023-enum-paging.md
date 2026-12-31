@@ -35,6 +35,9 @@ Run on TiDB v8.5.5 and v8.5.8 with the code that is now `7da430b`, with the same
 The first fault is that TiDB sorts an `ENUM` by position but compares it with text by its text, and the cursor holds text. The others come from `enumStringOrOrdinalValue` in `internal/resolver/resolver.go`. It was added with vector search because TiFlash can return
 the position instead of the label, but it runs for every query.
 
+**What TiFlash returns.** On a v8.5.8 cluster with TiFlash, the driver got the label as text in every query, never a position. That covers the SQL of our vector search, a search that used the vector index, plain reads, `GROUP BY`, a filter, a join and a window function, with
+prepared and interpolated parameters, for an `ENUM` in the key and in another column. The conversion was added in the same change as the TiDB Cloud Zero tutorial, so positions were perhaps seen there. That hasn't been tested, and neither has v8.5.5 with TiFlash.
+
 ## Design
 
 1. **Cursors keep the label.** Only the reader changes: `parseValue` in `internal/cursor` turns a label into its position, from `Column.EnumValues`, and gives the SQL an integer. TiDB then compares by position for `<`, `>` and `=`, which is how it sorts. The SQL text
@@ -53,7 +56,7 @@ the position instead of the label, but it runs for every query.
 
 **Known limits**
 
-- If TiFlash returns a position as text and that text is also a label, such as `2`, it is read as the label. The two can't be told apart. Today, the label is wrong in every query instead. I couldn't test TiFlash, because the local and CI databases don't have it.
+- If a database returns a position as text and that text is also a label, such as `2`, it is read as the label. The two can't be told apart. TiFlash v8.5.8 doesn't do this, but TiDB Cloud might. There, a vector search on a column with numeric labels that is right today could then show the wrong label. In every other query, the label is wrong today. A position that comes as a number isn't affected.
 - Positions come from the schema snapshot. If labels are reordered with `ALTER TABLE`, pages can be wrong until the next refresh.
 - The labels must have been read correctly. If the column definition can't be parsed, the server logs a warning and has no labels, and paging is as wrong as today. TiDB doesn't escape a backslash in the definition, but our parser takes it as an escape: `a\b` is read as `ab`, and `a\` can't be parsed. Such labels aren't fixed here, because correcting the parser changes the names of values in the GraphQL schema, and also affects `SET`.
 
@@ -64,7 +67,8 @@ The PR title would be `fix:`, for release 0.14.1.
 - **Put the position in the cursor.** It would break the cursors that work today, and a cursor would mean another row after labels are reordered.
 - **Compare `code + 0`.** It gives the right rows, but it read 15,072 index entries for the same page.
 - **List the labels after the cursor,** as `code IN (…)`. It gives the right rows and uses the index, but it changes the SQL for each cursor and is longer.
-- **Drop the conversion of positions.** Simpler, but it could break vector search with TiFlash, which I can't test.
+- **Drop the conversion of positions.** Simpler, and v8.5.8 doesn't need it, but it could break vector search on TiDB Cloud, which hasn't been tested.
+- **Also select the position in vector search,** as `code + 0`, and take the label from that. It can't be ambiguous, but it adds SQL and a second way to read an `ENUM` for a case that no test has shown.
 - **Refuse text that isn't a label.** Paging by a nullable `ENUM` that gets past a null today would become an error.
 - **Include `SET` and `FLOAT`.** A trial fixed `FLOAT` and small `SET` columns in the same reader, but not `SET` columns with many members.
 
@@ -86,16 +90,17 @@ New tests check the rows and the stored data, not only that there is no error. T
 - **Unchanged.** A fixed cursor and a fixed ID from today, for labels that aren't numeric, still work and are still what the server gives. A nullable `ENUM`, and one with an empty value, page as alphabetical ones do today. A position that isn't a label is still turned into its label.
 - **Old IDs and cursors.** One from today for `'2'` and for `' a'` does what is described above.
 - **No labels.** When the definition couldn't be parsed, a cursor is passed on as text, with no error.
+- **TiFlash.** Vector search with the final code on v8.5.8 with TiFlash, for numeric labels. Run by hand, because the test databases don't have TiFlash.
 - **Index.** Repeat the measurement above with the final code.
 - All other tests pass unedited, and `just fmt tidy vet lint test-race` and `just test-integration-local-full` pass.
 
 A throwaway version of this design, outside the repository, added about 10 lines. It put every row of the table right on both versions, and gave the results above for paging, writes, relationships, vector search, nulls and empty values. All unit tests passed. It didn't
-cover the full integration suite or TiFlash.
+cover the full integration suite. The TiFlash results come from the same SQL sent directly, not through the server.
 
 ## Reviews
 
 - 2026-12-31, Codex, read-only, plan review, commit `1914c14`, file SHA-256 `3dbe9487…`, base `7da430b`: changes required. It would choose the same design for cursors, and agrees with the scope. Findings:
-  - P1, open: if TiFlash returns positions as text, a vector search that is right today would show the wrong label when that position is also a label. What TiFlash returns has to be known before point 3 is settled.
+  - P1, tested: if TiFlash returns positions as text, a vector search that is right today would show the wrong label when that position is also a label. TiFlash v8.5.8 returns labels, so point 3 stays. TiDB Cloud is a known limit.
   - P1, fixed: old cursors for labels that start with a space are affected too, and what an old ID can do wasn't stated clearly. Whether to accept that is for Ben.
   - P2, fixed: without parsed labels, paging stays wrong. It is now a known limit, with a test. Checking it showed that labels with a backslash are read wrongly.
 

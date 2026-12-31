@@ -67,9 +67,9 @@ The field count is the same in both orders. It counts each fragment once, howeve
    which leaves out levels such as `nodes`.
 8. For fragments that use each other in a circle, no depth is right. The walk must still end. Validation refuses the query.
 
-**Release.** Title: `feat: show failed requests in traces`. No client is affected. Alerts on spans with errors, and collectors that keep every trace with an error,
+**Release.** Title: `fix: show failed requests as errors in traces`. No client is affected. Alerts on spans with errors, and collectors that keep every trace with an error,
 will see more of them, including requests refused because of a client's mistake. The PR description will say so, and that `graphql.request.refused`
-separates them. As a `feat:` it raises the minor version, so it should merge after 0.14.1 is released.
+separates them. It was planned as a `feat:`. Ben chose `fix:` on 2026-12-31, because it corrects what traces show, so it can go out as a patch.
 
 ## Rejected options
 

@@ -1,6 +1,6 @@
 # PLAN-022: IDs, cursors and writes for UUID, binary and time keys
 
-Status: Draft
+Status: Approved
 Owner: Claude
 Risk: High (public GraphQL API: IDs and cursors. Data integrity: which row a mutation reads and connects)
 Last updated: 2026-12-31 (UTC)
@@ -126,5 +126,6 @@ tests all passed except the one in step 4. It didn't cover vector search, compos
 - 2026-12-31, Codex, read-only, review of the changes, file SHA-256 `128e3497…`, base `44e2f4e`: changes required. The earlier findings are dealt with. Both new ones are fixed as it asked:
   - P1: with only the foreign key mapped to `UUID`, `connect` could store a key that isn't a UUID. The check stays.
   - P2: two statements about what clients notice were too broad, on hand-written IDs and on filters.
+- 2026-12-31, Ben approved the plan in the Claude Code session, file SHA-256 `37a18d67…`, base `44e2f4e`.
 
 ## Outcome

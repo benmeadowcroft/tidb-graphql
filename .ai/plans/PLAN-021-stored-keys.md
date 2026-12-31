@@ -1,6 +1,6 @@
 # PLAN-021: Use the stored value of BIT and tinyint(1) keys
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: High (data integrity, and the public GraphQL API: node IDs and cursors)
 Last updated: 2026-12-30 (UTC)
@@ -122,5 +122,23 @@ backward paging, old IDs and cursors, `min` and `max`, or what the review added.
 - 2026-12-30, Codex, read-only, review of the changes, file SHA-256 `7435a9ae…`, base `5cd26ed`: the earlier findings are resolved and the mappings are covered correctly. Changes required for two statements in the
   plan, both fixed without changing the design. P2: binary cursors don't always fail with an error. P3: only IDs and cursors that hold `true` or `false` become invalid under `Int`.
 - 2026-12-30, Ben approved the plan in the Claude Code session, file SHA-256 `9a327238…`, base `5cd26ed`.
+- 2026-12-30, Codex, read-only, code review of `5cd26ed...e6a8cd1`: ready, with no defects in the fix. Three small findings, all fixed: every owner in the tests had the same number of pets, no test used a
+  database role that can't read a key column, and a sentence in the docs was too broad.
+- 2026-12-30, Codex, read-only, code review of the change since, `e6a8cd1...541fad6`: ready, with no findings.
 
 ## Outcome
+
+Implemented as planned and code reviewed on 2026-12-30. GitHub Releases shows which version includes it.
+
+One detail was added during the work: a `BIGINT UNSIGNED` key above 2^63-1 is written in an ID as text, as it was before, by mutations as well as queries. Otherwise a delete returned a different `id` from the one it was given.
+
+Passed locally, on an Apple silicon Mac:
+
+- The new integration tests failed before the change, on v8.5.5 and v8.5.8, apart from the `INT` control, `BIGINT UNSIGNED` relationships, and the role test, which was added after the change. They pass on both versions after it.
+- Nine deliberate mistakes, one at a time, each made at least one test fail. The cast in batches and the refusal of large values for signed columns are caught by unit tests only.
+- `just fmt tidy vet lint test-race`, with no dependency change.
+- `just test-integration-local-full`, with TiKV and PD: all 154 passed and none were skipped.
+
+Existing tests changed only where the plan said: the `bit` and `boolean` cases of `TestBatchKeyTypes`, the `bit` case of `TestBatchKeyCasts`, and the two unit tests that expected `true` and `false`.
+
+Before v8.5.6, TiDB refuses a role even the columns that it was granted, so there the role test can only check that everything is refused. `docs/how-to/db-user-for-roles.md` already says this.

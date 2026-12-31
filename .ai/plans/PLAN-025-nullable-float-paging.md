@@ -14,7 +14,7 @@ Paging by a nullable column or a `FLOAT` column returns each row once, in both d
 - Included:
   - The cursor and the page condition for every connection: root, one-to-many, many-to-many and edge lists.
   - Reading and writing `FLOAT` values in IDs and cursors.
-  - Creating a row with a `FLOAT` key. This wasn't in the request. It has the same cause, and approving this plan approves it.
+  - Creating a row with a key declared as plain `FLOAT`, without decimals. This wasn't in the request. It has the same cause, and approving this plan approves it.
   - A correction to a comment and to PLAN-024, asked for by Ben: see step 5.
 - Excluded:
   - Paging by `SET` columns, and IDs with a `SET` key. That needs another design.
@@ -50,9 +50,12 @@ There are two causes:
 
 `before` reverses the directions, as today. For a cursor without nulls, the SQL only changes for a descending nullable column. To know which columns are nullable, `BuildSeekCondition` takes columns instead of names. Values stay parameters, and names stay quoted.
 
-**3. A `FLOAT` value is rounded to 32 bits** in three places: when it is read from an ID or cursor, when a create looks up its new row, and when an ID is written. The last keeps the ID the same as the row's own, such as `0.12345679`, and not the longer 64-bit form. `DOUBLE` doesn't change.
+**3. A `FLOAT` value is rounded to 32 bits** in two places: when it is read from an ID or cursor, and when a create looks up its new row. `DOUBLE` doesn't change. Two rules keep this from finding another row:
 
-Only values between 1e-15 and 1e15, not counting the sign, are rounded. TiDB sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`. Rounding that text can give the other row's key, and a delete by one row's `id` then removes the other row. A trial without the limit did this. Without rounding, such an `id` finds nothing, as today.
+- Only a value `v` with `1e-15 < |v| < 1e15` is rounded. The check is on the value before rounding, so both limits are left out. TiDB sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`, and rounding that text can give the other row's key. In a trial without this rule, a delete by one row's `id` removed the other.
+- A create doesn't round if the column has declared decimals, such as `FLOAT(9,2)`. TiDB rounds to the decimals first. In a trial without this rule, creating `100000.004` returned the existing row `100000.01`.
+
+An ID is written with the shortest text for 32 bits, such as `0.12345679`, so it is the same as the row's own. This doesn't affect which row is found.
 
 **Cost,** measured on v8.5.8 with TiKV, for pages of 25 from 50,000 rows of which 10,000 are null. When all columns go in the same direction, a page reads 26 index entries, before and after the change, also after a null. When they don't, such as `c DESC` with the key ascending, today's page reads the rest of the index: 20,000 entries in this case, and 30,000 with the 10,000 null rows that were missing.
 
@@ -64,8 +67,8 @@ Only values between 1e-15 and 1e15, not counting the sign, are rounded. TiDB sen
 
 **Known limits**
 
-- A `FLOAT` value other than 0 that isn't between 1e-15 and 1e15 isn't handled: paging, IDs and creates do what they do today, also if it has few digits.
-- A create can still fail and be rolled back, as today, if the key has more decimals than the column, such as `99999.996` for `FLOAT(7,2)`. `DECIMAL` keys do the same.
+- A `FLOAT` value other than 0 outside those limits isn't handled, also if it has few digits. Paging, IDs and creates do what they do today. An `id` usually finds nothing. For the few values that are exact in both forms, such as `1.31072e15`, it can find another row that has the same `id`, as today.
+- Creating a row with a `FLOAT(M,D)` key fails unless the value is exact in 32 bits, as today. Such keys do work in IDs, cursors, updates and deletes.
 - Whether a column is nullable comes from the schema snapshot. After an `ALTER TABLE`, descending pages can miss nulls until the next refresh.
 
 The PR title is `fix:`, for release 0.14.1.
@@ -94,8 +97,9 @@ The PR title is `fix:`, for release 0.14.1.
 - **Integration tests,** on v8.5.5 and v8.5.8, with prepared and interpolated parameters:
   - Each row once and in the order of the same SQL without paging, for each supported type except `SET`, nullable, with more nulls than a page holds. Ascending and descending, forward and backward, in pages of 1, 2 and 3.
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
-  - `FLOAT`, `FLOAT(7,4)` and `FLOAT UNSIGNED` keys: paging, and create, find, update, connect and delete by `id`. The `id` in each answer is the row's own.
-  - Pairs of `FLOAT` keys that TiDB sends with the same 6 digits, and pairs on each side of both limits: a delete by one row's `id` never removes the other. Pairs that differ in the last digit, inside the range: it removes the right one.
+  - `FLOAT`, `FLOAT(7,4)` and `FLOAT UNSIGNED` keys: paging, and find, update, connect and delete by `id`. Create for the two without decimals. The `id` in each answer is the row's own.
+  - Pairs of `FLOAT` keys that TiDB sends with the same 6 digits, and pairs on each side of both limits, where the text can land on the limit: a delete by one row's `id` doesn't remove the other. `1.31072e15` and its neighbour do what they do today. Pairs that differ in the last digit, inside the range: it removes the right one.
+  - A create with a `FLOAT(9,2)` key next to an existing row, such as `100000.004` and `100000.01`, alone and in a composite key: it never returns the other row.
   - Fixed cursors and IDs from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
 - **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back.
 - **Index:** repeat the measurement above with the final code.
@@ -106,8 +110,8 @@ The PR title is `fix:`, for release 0.14.1.
 A throwaway version of this design, outside the repository, was run on both versions. Its output was compared by a script or by eye, not asserted:
 
 - Paging was right for each nullable type except `SET`, for two nullable columns in all four kinds of list, and for the `FLOAT` types inside the range.
-- Finding a row by `id` worked for all three `FLOAT` types. Create, update, connect and delete were only tried with plain `FLOAT`, and create also with `FLOAT(7,2)`.
-- The pairs of keys above behaved as described, also on v8.5.8 with TiKV.
+- Finding a row by `id` worked for all three `FLOAT` types. Create, update, connect and delete were only tried with plain `FLOAT`.
+- The pairs of keys and the creates above behaved as described. The pairs with 6 digits also did on v8.5.8 with TiKV.
 - The existing suite was run before the last changes to `FLOAT`. `TestEnumWithoutLabel` failed as expected, and 13 tests that need the full stack were skipped. A few tests about timeouts and shutdown failed while two runs shared this computer, some of them with today's code too, and passed when run again.
 
 ## Reviews
@@ -116,6 +120,9 @@ A throwaway version of this design, outside the repository, was run on both vers
   - P1, fixed: rounding a `FLOAT` that TiDB sends with 6 digits could give another row's key, and a delete could remove that row. Reproduced in the trial. Such values aren't rounded now.
   - P1, fixed: creating rows is extra scope that Ben has to approve, and rounding to 32 bits doesn't cover keys with too many decimals. Both are stated now. Most such creates did work in the trial, but not all.
   - P2, fixed: the plan claimed more than the trial had shown.
+- 2026-12-31, Codex, read-only, review of the changes, commit `0e4c9b4`, file SHA-256 `28361a39…`, base `0c7cfd8`: changes required. Findings:
+  - P1, fixed: a create with a `FLOAT(9,2)` key could return an existing row, and nested rows could be attached to it. Reproduced in the trial. Such creates stay as they are today.
+  - P2, fixed: the limits weren't exact, writing an ID wasn't covered by them, and an `id` outside them doesn't always find nothing. Tested with `1.31072e15`. Today's code does the same there.
 
 ## Outcome
 

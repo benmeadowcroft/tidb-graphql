@@ -41,7 +41,8 @@ either `time` or `offsetSeconds`:
 }
 ```
 
-- Both arguments accept variables with defaults. For example, with `query($s: Int = -5)` and
+- You can declare a default for an `offsetSeconds` variable, or for a `time` variable if the schema
+  exposes `DateTime`. For example, with `query($s: Int = -5)` and
   `@asOf(offsetSeconds: $s)`, omitting `s` reads five seconds before the request's validation time.
   Supplying `s` overrides the default. An explicit `{"variables":{"s":null}}` is rejected.
 - It's only allowed on root query fields, including `node` and [namespaces](#root-schema-structure). The time can't be

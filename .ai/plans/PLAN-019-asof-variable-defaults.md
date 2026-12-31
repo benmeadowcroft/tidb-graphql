@@ -1,6 +1,6 @@
 # PLAN-019: Honour variable defaults in `@asOf`
 
-Status: Approved
+Status: Complete
 Owner: Codex
 Risk: High (GraphQL behaviour and historical reads)
 Last updated: 2026-12-31 (UTC)
@@ -87,6 +87,15 @@ against `b441959`. No P0 or P1 findings. Claude accepted the design.
 Ben approved in Codex chat on 2026-12-30 (Pacific), SHA-256
 `d3c76c083ad820e4bdf112416889e66a3cff3e60109188f11b7168f80d825db1`.
 
+2026-12-30 (Pacific), independent Codex code review of `b441959...527527a`. Used a fresh
+session because Claude's authorization covered plan review and separate approval to share
+the implementation was pending. No P0, P1 or P2 findings. Fixed the P3 by qualifying the
+reference example for schemas that expose DateTime.
+
 ## Outcome
 
-Pending.
+B4 implemented locally on `fix/asof-variable-defaults`. The new request and handler tests
+reproduced the failure before the fix. Formatting, tidy, vet, lint and race checks passed.
+TiDB v8.5.5 standalone passed 135 tests with the 10 expected historical skips. The full
+TiKV/PD stack passed all 145 without skips, including the deleted-row comparison in
+`TestAsOfHistoricalRootQuery`. Remote CI and release remain pending.

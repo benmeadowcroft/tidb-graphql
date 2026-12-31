@@ -58,7 +58,7 @@ prepared and interpolated parameters, for an `ENUM` in the key and in another co
 
 - If a database returns a position as text and that text is also a label, such as `2`, it is read as the label. The two can't be told apart. TiFlash v8.5.8 doesn't do this, but TiDB Cloud might. There, a vector search on a column with numeric labels that is right today could then show the wrong label. In every other query, the label is wrong today. A position that comes as a number isn't affected.
 - Positions come from the schema snapshot. If labels are reordered with `ALTER TABLE`, pages can be wrong until the next refresh.
-- The labels must have been read correctly. If the column definition can't be parsed, the server logs a warning and has no labels, and paging is as wrong as today. TiDB doesn't escape a backslash in the definition, but our parser takes it as an escape: `a\b` is read as `ab`, and `a\` can't be parsed. Such labels aren't fixed here, because correcting the parser changes the names of values in the GraphQL schema, and also affects `SET`.
+- The labels must have been read correctly. If the column definition can't be parsed, the server logs a warning and has no labels, and paging is as wrong as today. TiDB doesn't escape a backslash in the definition, but our parser takes it as an escape: `a\b` is read as `ab`. A label that ends in a backslash is read wrongly without a warning if it is the last one, and otherwise the definition can't be parsed. Such labels aren't fixed here, because correcting the parser changes the names of values in the GraphQL schema, and also affects `SET`.
 
 The PR title would be `fix:`, for release 0.14.1.
 
@@ -103,5 +103,6 @@ cover the full integration suite. The TiFlash results come from the same SQL sen
   - P1, tested: if TiFlash returns positions as text, a vector search that is right today would show the wrong label when that position is also a label. TiFlash v8.5.8 returns labels, so point 3 stays. TiDB Cloud is a known limit.
   - P1, fixed: old cursors for labels that start with a space are affected too, and what an old ID can do wasn't stated clearly. Whether to accept that is for Ben.
   - P2, fixed: without parsed labels, paging stays wrong. It is now a known limit, with a test. Checking it showed that labels with a backslash are read wrongly.
+- 2026-12-31, Codex, read-only, review of the changes, commit `9475d31`, file SHA-256 `1373e524…`, base `7da430b`: ready. The earlier findings are dealt with, and it accepts the remaining risk on TiDB Cloud. Ben still has to accept that old IDs and cursors stay wrong for the affected labels. One P2, fixed: what happens to a label that ends in a backslash was described wrongly.
 
 ## Outcome

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/naming"
@@ -18,6 +19,7 @@ import (
 	"tidb-graphql/internal/schemarefresh"
 	"tidb-graphql/internal/testutil/tidbcloud"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/graphql-go/graphql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -217,6 +219,21 @@ func TestStoredKeyRelationships(t *testing.T) {
 					assert.Equal(t, 2, executor.statements)
 					assert.Equal(t, 2*len(all)+len(all), executor.rows, "rows read")
 				})
+			}
+
+			// Give the owner at position n another n pets, so that a count of another owner's pets is wrong.
+			var counts []string
+			for _, n := range all {
+				for i := range n {
+					execStatements(t, db.DB, fmt.Sprintf("INSERT INTO pets VALUES (%d,%s)", 1000*n+i, tc.keys[n-1]))
+				}
+				counts = append(counts, fmt.Sprintf(`{"label":%d,"pets":{"totalCount":%d,"aggregate":{"count":%d}}}`, 10*n, 2+n, 2+n))
+			}
+			schema, executor := buildKeySchema(t, db, true, nil)
+			for _, ctx := range []context.Context{t.Context(), resolver.NewBatchingContext(t.Context())} {
+				data, errs := storedKeySchema{schema, executor}.do(ctx, "{owners{nodes{label pets{totalCount aggregate{count}}}}}")
+				assert.Empty(t, errs)
+				assert.JSONEq(t, `{"owners":{"nodes":[`+strings.Join(counts, ",")+`]}}`, data)
 			}
 		})
 	}
@@ -466,4 +483,83 @@ func TestStoredKeysHiddenColumns(t *testing.T) {
 	}
 	s.want(t, "{pets(first:1){nodes{databaseId}}}", `{"pets":{"nodes":[{"databaseId":1}]}}`)
 	s.want(t, "{owners{nodes{label tags{nodes{databaseId}}}}}", `{"owners":{"nodes":[{"label":10,"tags":{"nodes":[{"databaseId":1}]}},{"label":20,"tags":{"nodes":[{"databaseId":2}]}},{"label":30,"tags":{"nodes":[{"databaseId":3}]}}]}}`)
+}
+
+// TestStoredKeysRoleColumns uses database roles that can't read one side of a key. The key must not be used on their behalf.
+func TestStoredKeysRoleColumns(t *testing.T) {
+	requireDisposableTiDB(t)
+	db := tidbcloud.NewTestDB(t)
+	seedStoredKeys(t, db, "TINYINT(1)", []string{"0", "1", "2"})
+	const user, all, noKey, noForeignKey = "stored_keys", "stored_keys_all", "stored_keys_no_key", "stored_keys_no_foreign_key"
+	cleanUp := []string{"DROP USER IF EXISTS " + user, "DROP ROLE IF EXISTS " + all, "DROP ROLE IF EXISTS " + noKey, "DROP ROLE IF EXISTS " + noForeignKey}
+	runSQL(t, db, cleanUp...)
+	t.Cleanup(func() { runSQL(t, db, cleanUp...) })
+	owners, pets := "`"+db.DatabaseName+"`.owners", "`"+db.DatabaseName+"`.pets"
+	runSQL(t, db, "CREATE USER "+user, "CREATE ROLE "+all+","+noKey+","+noForeignKey,
+		"GRANT SELECT ON "+owners+" TO "+all+","+noForeignKey, "GRANT SELECT ON "+pets+" TO "+all+","+noKey,
+		"GRANT SELECT(name,label) ON "+owners+" TO "+noKey, "GRANT SELECT(id) ON "+pets+" TO "+noForeignKey,
+		"GRANT "+all+","+noKey+","+noForeignKey+" TO "+user)
+	pool := openPool(t, limitedConnector(t, db, 10*time.Second, func(cfg *mysql.Config) { cfg.User, cfg.Passwd, cfg.DBName = user, "", "" }))
+
+	// Before v8.5.6, TiDB refuses a role even the columns that it was granted. Everything else below is the same in both.
+	runSQL(t, &tidbcloud.TestDB{DB: pool}, "SET ROLE "+noForeignKey)
+	var id int
+	err := pool.QueryRow("SELECT id FROM " + pets + " LIMIT 1").Scan(&id)
+	columnGrants := err == nil
+	if !columnGrants {
+		require.ErrorContains(t, err, "SELECT command denied")
+	}
+	runSQL(t, &tidbcloud.TestDB{DB: pool}, "SET ROLE NONE")
+
+	type roleKey struct{}
+	executor := dbexec.NewRoleExecutor(dbexec.RoleExecutorConfig{
+		DB: pool, DatabaseName: db.DatabaseName, AllowedRoles: []string{all, noKey, noForeignKey},
+		RoleFromCtx: func(ctx context.Context) (string, bool) {
+			role, ok := ctx.Value(roleKey{}).(string)
+			return role, ok
+		},
+	})
+	built, err := schemarefresh.BuildSchema(t.Context(), schemarefresh.BuildSchemaConfig{
+		Queryer: db.DB, Executor: executor, Databases: []schemarefresh.DatabaseBuildEntry{{Name: db.DatabaseName}},
+		Naming: naming.DefaultConfig(), DefaultLimit: 100,
+	})
+	require.NoError(t, err)
+
+	ownerID := encodeStored(`["Owners",2]`)
+	for _, q := range []struct {
+		query           string
+		key, foreignKey bool // which roles may run it
+		expected        string
+	}{
+		{"{pets(first:1){nodes{databaseId}}}", true, columnGrants, `{"pets":{"nodes":[{"databaseId":1}]}}`},
+		{"{pets(first:3){nodes{owner{label}}}}", false, false, `{"pets":{"nodes":[{"owner":{"label":10}},{"owner":{"label":20}},{"owner":{"label":30}}]}}`},
+		{"{owners{nodes{label pets(first:1){nodes{databaseId}}}}}", false, false, `{"owners":{"nodes":[{"label":10,"pets":{"nodes":[{"databaseId":1}]}},{"label":20,"pets":{"nodes":[{"databaseId":2}]}},{"label":30,"pets":{"nodes":[{"databaseId":3}]}}]}}`},
+		{`{owner(id:"` + ownerID + `"){label}}`, false, true, `{"owner":{"label":30}}`},
+		{`{node(id:"` + ownerID + `"){... on Owners{label}}}`, false, true, `{"node":{"label":30}}`},
+		{"{owners{nodes{id}}}", false, true, `{"owners":{"nodes":[{"id":"` + encodeStored(`["Owners",false]`) + `"},{"id":"` + encodeStored(`["Owners",true]`) + `"},{"id":"` + ownerID + `"}]}}`},
+	} {
+		for role, allowed := range map[string]bool{all: true, noKey: q.key, noForeignKey: q.foreignKey} {
+			for _, batched := range []bool{false, true} {
+				ctx := context.WithValue(t.Context(), roleKey{}, role)
+				if batched {
+					ctx = resolver.NewBatchingContext(ctx)
+				}
+				result := graphql.Do(graphql.Params{Schema: built.GraphQLSchema, RequestString: q.query, Context: ctx})
+				data, err := json.Marshal(result.Data)
+				require.NoError(t, err)
+				if allowed {
+					assert.Empty(t, result.Errors, "%s as %s", q.query, role)
+					assert.JSONEq(t, q.expected, string(data), "%s as %s", q.query, role)
+					continue
+				}
+				assert.NotEmpty(t, result.Errors, "%s as %s", q.query, role)
+				for _, related := range []string{`"owner":{`, `"pets":{"nodes":[{"databaseId"`, `"id":"`, `"label":30`} {
+					if strings.HasPrefix(q.query, "{owners{nodes{label") && related == `"label":30` {
+						continue // this role may read the owners themselves
+					}
+					assert.NotContains(t, string(data), related, "%s as %s", q.query, role)
+				}
+			}
+		}
+	}
 }

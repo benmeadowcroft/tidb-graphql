@@ -81,7 +81,7 @@ Global IDs are base64-encoded JSON arrays of the form `["TypeName", pk1, pk2, ..
 A `tinyint(1)` key shown as `Boolean` is written as `false` for 0, `true` for 1, and its number for any other value.
 A `bit` key is written as its number.
 
-In v0.14.0 and earlier, every `tinyint(1)` key other than 0 was written as `true`, and `bit` keys were written in a form that couldn't be read back correctly:
+In v0.14.0 and earlier, every `tinyint(1)` key shown as `Boolean`, other than 0, was written as `true`, and `bit` keys were written in a form that couldn't be read back correctly:
 - An old ID or cursor that says `true` for another `tinyint(1)` value now means the row with 1. Fetch the row again to get its own ID.
 - Old IDs and cursors with a `bit` value are refused. Fetch the rows again, and restart paging from the first page.
 

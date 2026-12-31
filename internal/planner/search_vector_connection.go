@@ -55,6 +55,8 @@ const (
 type vectorSearchInput struct {
 	mode        vectorSearchInputMode
 	distanceArg string
+	// allZeros is only known for a vector, not for a text.
+	allZeros bool
 }
 
 // PlanVectorSearchConnection builds SQL for a forward-only cursor-paginated
@@ -310,18 +312,29 @@ func parseVectorSearchInput(args map[string]interface{}, vectorColumn introspect
 		}, nil
 	}
 
-	vectorLiteral, vectorLen, err := normalizeVectorQueryValue(rawVector)
+	vectorLiteral, vector, err := normalizeVectorQueryValue(rawVector)
 	if err != nil {
 		return vectorSearchInput{}, fmt.Errorf("invalid vector: %w", err)
 	}
-	if vectorColumn.VectorDimension > 0 && vectorLen != vectorColumn.VectorDimension {
-		return vectorSearchInput{}, fmt.Errorf("vector length %d does not match %s dimension %d", vectorLen, vectorColumn.Name, vectorColumn.VectorDimension)
+	if vectorColumn.VectorDimension > 0 && len(vector) != vectorColumn.VectorDimension {
+		return vectorSearchInput{}, fmt.Errorf("vector length %d does not match %s dimension %d", len(vector), vectorColumn.Name, vectorColumn.VectorDimension)
 	}
 
 	return vectorSearchInput{
 		mode:        vectorSearchInputModeVector,
 		distanceArg: vectorLiteral,
+		allZeros:    isZeroVector(vector),
 	}, nil
+}
+
+// isZeroVector reports whether TiDB, which stores 32-bit floats, sees only zeros in the vector.
+func isZeroVector(vector []float64) bool {
+	for _, n := range vector {
+		if float32(n) != 0 {
+			return false
+		}
+	}
+	return len(vector) > 0
 }
 
 func buildVectorConnectionSQL(
@@ -344,6 +357,14 @@ func buildVectorConnectionSQL(
 	if whereClause != nil && whereClause.Condition != nil {
 		inner = inner.Where(whereClause.Condition)
 	}
+	// An all-zero vector has no direction, so it has no cosine distance to anything. TiFlash compares such a distance as if it matched
+	// every condition, so the condition on the distance below doesn't remove the row there.
+	if metric == VectorDistanceMetricCosine {
+		inner = inner.Where(fmt.Sprintf("VEC_L2_NORM(%s) > 0", sqlutil.QuoteIdentifier(vectorColumn.Name)))
+		if searchInput.allZeros {
+			inner = inner.Where("FALSE")
+		}
+	}
 
 	alias := "vector_ranked"
 	outerColumns := make([]string, 0, len(selected)+1)
@@ -353,7 +374,9 @@ func buildVectorConnectionSQL(
 	outerColumns = append(outerColumns, fmt.Sprintf("%s.%s AS %s", sqlutil.QuoteIdentifier(alias), sqlutil.QuoteIdentifier(vectorDistanceAlias), sqlutil.QuoteIdentifier(vectorDistanceAlias)))
 
 	outer := sq.Select(outerColumns...).
-		FromSelect(inner, alias)
+		FromSelect(inner, alias).
+		// The distance is null for a row without a vector, and can be infinite for huge values. Neither fits the response or a cursor.
+		Where(sqlutil.QuoteIdentifier(vectorDistanceAlias) + " < 1e308")
 
 	if seekCondition != nil {
 		outer = outer.Where(seekCondition)
@@ -370,16 +393,16 @@ func buildVectorConnectionSQL(
 	return outer.ToSql()
 }
 
-func normalizeVectorQueryValue(raw interface{}) (string, int, error) {
+func normalizeVectorQueryValue(raw interface{}) (string, []float64, error) {
 	vector, err := parseVectorQueryValues(raw)
 	if err != nil {
-		return "", 0, err
+		return "", nil, err
 	}
 	encoded, err := json.Marshal(vector)
 	if err != nil {
-		return "", 0, err
+		return "", nil, err
 	}
-	return string(encoded), len(vector), nil
+	return string(encoded), vector, nil
 }
 
 func parseVectorQueryValues(raw interface{}) ([]float64, error) {

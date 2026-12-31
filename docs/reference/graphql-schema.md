@@ -29,6 +29,20 @@ Notes:
 - `first` defaults to [`server.graphql_default_limit`](./configuration.md#server) (default `100`) when omitted.
 - `first` and `last` are capped at `100`.
 
+### Vector search results
+
+A vector search returns the rows with the smallest distance first, and leaves out the rows that have no usable distance:
+
+- Rows without a vector.
+- With `COSINE`, rows whose vector is all zeros. `COSINE` compares directions, and such a vector has none. For the same reason, a `COSINE`
+  search for an all-zero `vector` finds nothing. Use `L2` to find all-zero vectors.
+- Rows with values so large that the distance can't be computed or is infinite.
+
+Declare the column with a dimension, such as `VECTOR(768)`.
+
+For exact results, ask for all the rows you need in one page with a larger `first`, up to
+[`server.search.vector_max_top_k`](./configuration.md#server) (default `100`), rather than paging with `after`.
+
 ## Reading data at an earlier time
 
 `@asOf` on a root query field reads the field, and everything inside it, as the data was at an earlier time. Give it

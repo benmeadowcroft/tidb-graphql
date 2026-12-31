@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/graphql-go/graphql"
+	"github.com/graphql-go/graphql/gqlerrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -229,5 +230,20 @@ func TestFailuresDoNotTraceValues(t *testing.T) {
 			traced := fmt.Sprintf("%v %v %v", span.Attributes(), span.Events(), span.Status())
 			assert.NotContains(t, strings.ToUpper(traced), marker)
 		})
+	}
+}
+
+func TestFirstCode(t *testing.T) {
+	coded := func(code any) gqlerrors.FormattedError {
+		return gqlerrors.FormattedError{Extensions: map[string]any{"code": code}}
+	}
+	plain := gqlerrors.FormattedError{}
+	for want, errs := range map[string][]gqlerrors.FormattedError{
+		"":       nil,
+		"_OTHER": {plain, coded(1)},
+		"A":      {plain, coded("A"), coded("B")},
+		"B":      {coded("B"), plain, coded("A")},
+	} {
+		assert.Equal(t, want, firstCode(errs))
 	}
 }

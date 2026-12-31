@@ -123,6 +123,7 @@ Passed locally, on an Apple silicon Mac:
   made one fail.
 - `just fmt tidy vet lint` and `just test-race`, with no dependency change. After the last commit, which only adds a test, vet, lint and the race tests ran
   again for `internal/gqlhandler`.
-- `just test-integration-local`, on standalone TiDB: 135 passed. Only the 10 `TestAsOf*` tests that need TiKV were skipped. This change doesn't affect historical reads.
+- `just test-integration-local`, on standalone TiDB: 135 passed. Only the 10 `TestAsOf*` tests that need TiKV were skipped.
+- `just test-integration-local-full`, with TiKV and PD: all 145 passed and none were skipped, including those 10.
 
 Existing tests weren't changed, apart from one more check in `TestObservability`, that spans and metrics agree on what failed.

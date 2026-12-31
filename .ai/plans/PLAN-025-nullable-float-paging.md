@@ -58,19 +58,21 @@ There are three causes:
 
 **3. A `FLOAT` value in a cursor is rounded to 32 bits** when it is read, so that it equals the stored value. `DOUBLE` doesn't change.
 
-**4. `FLOAT` and `DOUBLE` aren't used as keys.** A new function in `internal/introspection` changes the schema that was read from the database. `BuildSchema` calls it for each database, before it looks for junction tables and builds relationships. It goes by the database type, so it covers `REAL`, `UNSIGNED` and declared decimals. `DECIMAL` is exact and isn't affected. For each table:
+**4. `FLOAT` and `DOUBLE` aren't used as keys.** A new function in `internal/introspection` marks each primary key, unique index and foreign key that has such a column, also as one part of several. `BuildSchema` calls it for each database, right after reading the schema and before the filters, so that a hidden column still counts. It goes by the database type, so it covers `REAL`, `UNSIGNED` and declared decimals. `DECIMAL` is exact and isn't affected. TiDB only allows the same type on both sides of a foreign key, so looking at the referencing column is enough.
 
-- **Primary key** with such a column, also as one part of several: no column of the table counts as primary key.
-- **Unique index** with such a column: it no longer counts as unique. It still counts as an index for `orderBy`.
-- **Foreign key** with such a column: it is ignored. TiDB only allows the same type on both sides, so looking at the referencing column is enough.
+- **Primary key:** `PrimaryKeyColumns` returns nothing for the table, so the rest of the server treats it as a table without a primary key.
+- **Unique index:** no lookup or connect uses it. It still counts as an index for `orderBy`.
+- **Foreign key:** no relationship uses it, in either direction, also through a junction table.
 
-Each of these logs one warning per schema build, with the table and columns. The rest of the server needs no change, because it already handles tables without a primary key.
+The keys are marked and not removed, because finding junction tables and naming fields depend on them. A junction table stays one, hidden or not, and no other field gets a new name. Each mark logs a warning when the schema is built, with the table and the key.
 
-**What a table with such a primary key loses:** its root list and aggregates, `id`, `node`, lookups by key, vector search, and create, update and delete. Lists of its rows on other tables go too, and so does connecting to it by `id`. A key column named `id` was shown as `databaseId`. It becomes `id`, a `Float`.
+**What a table with such a primary key loses:** its root list and aggregates, `id`, `node`, lookups by key, vector search, and create, update and delete. Lists of its rows on other tables go too, so do many-to-many lists to and from it, and so does connecting to it by `id`.
 
-**What it keeps:** lookups by, connecting through, and relationships through its other unique columns. Its rows can still be added as nested rows in a create on a parent table, as for any table without a primary key. That needs no `id`.
+**What it keeps:** its columns with their names, and lookups by, connecting through, and single-row relationships through its other unique columns. Its rows can still be added as nested rows in a create on a parent table, where that is possible today. That needs no `id`.
 
-**What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. A junction table with such a foreign key becomes an ordinary table. The columns themselves can still be read, written, filtered, aggregated and sorted.
+**What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. Where a connect could fill in a required column of that type, the column itself has to be given now. The columns can still be read, written, filtered, aggregated and sorted.
+
+A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters.
 
 **Cost,** measured earlier with the same page condition on v8.5.8 with TiKV, for pages of 25 from 50,000 rows of which 10,000 are null. When all columns go in the same direction, a page reads 26 index entries, before and after the change, also after a null. When they don't, such as `c DESC` with the key ascending, today's page reads the rest of the index: 20,000 entries in this case, and 30,000 with the 10,000 null rows that were missing.
 
@@ -96,6 +98,7 @@ Each of these logs one warning per schema build, with the table and columns. The
 - **Keep the root list of such a table.** Paging needs a key that tells rows apart. With two equal keys, a page can skip a row.
 - **A setting to turn the old behaviour on.** It would keep the wrong deletes, and all the code for them.
 - **Leave out the whole table.** Its other unique columns still work.
+- **Remove the keys from the schema that was read,** instead of marking them. The previous version of this plan. A hidden junction table could become an ordinary one, with new ways to write to it, and a hidden key column was missed.
 - **Replace null with a value,** such as `COALESCE(c, …)`. No value is free in every type, and the index can't be used.
 - **Sort by `c IS NULL` first.** It would change where nulls sort, or add a sort column that has no index.
 - **Use `<=>` for equal values.** Shorter, but the greater and smaller cases still need to know about null.
@@ -116,7 +119,8 @@ Each of these logs one warning per schema build, with the table and columns. The
   - Each row once and in the order of the same SQL without paging, for each supported type except `SET`, nullable, with more nulls than a page holds. Ascending and descending, forward and backward, in pages of 1, 2 and 3. `FLOAT` with 1e20 and 1e-20, and `FLOAT` and `DOUBLE` with 0 and -0.
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
   - Fixed cursors from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
-  - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes, foreign keys and both kinds of junction table gives the same schema as one with ordinary indexes in their place.
+  - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes and foreign keys (two to one table, and in junction tables with two and three foreign keys). The new schema is compared with a recorded one from today. It may only lose types and fields, or make a column required as described above. The same with the key columns hidden by a filter, and with writes to some tables and columns denied.
+  - A database in which every table has such a key still starts.
   - In that database: an old `id` gets an error, lookups and connects by another unique column work, nested rows can be added, and other tables can still write, filter and sort such columns.
   - The warnings name the table and columns.
 - **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back. Point 4 for each kind of key, with a `DECIMAL` key that doesn't change.
@@ -128,12 +132,17 @@ Each of these logs one warning per schema build, with the table and columns. The
 A throwaway version of this design, outside the repository, was run on both versions:
 
 - Paging was right for each type except `SET`, nullable, and for two nullable columns in all four kinds of list.
-- The schemas with and without such keys were identical for all five types above. The other behaviour in that database was as described, checked by eye with `FLOAT` and `DOUBLE`. The trial only logged the warning for primary keys.
+- Compared with today's, the schemas for all five types only lost things, or made a column required, in all three filter settings. This was checked by a script. The other behaviour in that database was as described, checked by eye with `FLOAT` and `DOUBLE`.
 - The existing suite was run once, split over the two versions. Only the two tests named above failed. 13 tests that need the full stack were skipped.
 
 ## Reviews
 
 - 2026-12-31, Codex, read-only, six reviews of an earlier version that kept `FLOAT` keys, commits `465e232` to `7cd63f6` (before a rebase), base `0c7cfd8`: changes required each time. They found the page condition right for every combination, and would choose the same cursor design. Nearly all findings were about `FLOAT` keys: other rows found or deleted, new rows returned as existing ones, and nested rows added to the wrong parent. Ben then asked whether such keys should be used at all. This version removes them, which needs a new review.
+
+- 2026-12-31, Codex, read-only, plan review of this version, commit `588180e`, file SHA-256 `f7423bc8…`, base `acf9dba`: changes required. It agrees with points 1 to 3, and would remove relationships through such keys for reading and writing. Findings:
+  - P1, fixed: the rule ran after the filters, so a hidden key column was missed. It runs before them now.
+  - P1, fixed: removing foreign keys changed which tables are junction tables. It suggested keeping that information, and keys are now marked instead.
+  - P2, fixed: the plan left out some losses. Marking also avoids two of them, a new field name and a new meaning for `id`.
 
 ## Outcome
 

@@ -46,7 +46,7 @@ prepared and interpolated parameters, for an `ENUM` in the key and in another co
 3. **A value that is exactly a label is that label.** `enumStringOrOrdinalValue` checks this first, before it trims spaces or reads a number. Anything else is handled as today, so a position from TiFlash is still turned into its label.
 4. IDs need no change of their own. They hold the label, and an ID is compared only for equality.
 
-**The index is still used.** On 50,000 rows with an index on the column, the first page after a cursor read 64 index entries, in both directions, with prepared and interpolated parameters. That is the same as today's comparison.
+**The index is still used.** On 50,000 rows with an index on the column, a page after a cursor read 64 index entries, forward and backward in ascending order, with prepared and interpolated parameters. Descending order read all the entries that are left, 14,999, because the server then sorts equal values by ascending `id`. An `INT` column reads the same number in each case.
 
 **What clients can notice**
 

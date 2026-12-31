@@ -72,7 +72,7 @@ The keys are marked and not removed, because finding junction tables and naming 
 
 **What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. Where a connect could fill in a required column of that type, the column itself has to be given now. The columns can still be read, written, filtered, aggregated and sorted.
 
-A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters.
+A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters. One exception exists today and stays: if two junction tables want the same field name, which one gets it can differ between builds.
 
 **Cost,** measured earlier with the same page condition on v8.5.8 with TiKV, for pages of 25 from 50,000 rows of which 10,000 are null. When all columns go in the same direction, a page reads 26 index entries, before and after the change, also after a null. When they don't, such as `c DESC` with the key ascending, today's page reads the rest of the index: 20,000 entries in this case, and 30,000 with the 10,000 null rows that were missing.
 
@@ -148,6 +148,8 @@ A throwaway version of this design, outside the repository, was run on both vers
 - 2026-12-31, Codex, read-only, review of the changes, commit `6e5c189`, file SHA-256 `78b99c70…`, base `acf9dba`: changes required. The earlier findings are addressed, and it found no use of a key that bypasses the marks. Findings:
   - P1, fixed: if two relationships want the same name, leaving out the first gave its name to the second. They are now left out after naming. Tried in the trial with all three kinds of relationship.
   - P2, fixed: a test was described for the wrong database.
+
+- 2026-12-31, Codex, read-only, review of the changes, commit `25b33d8`, file SHA-256 `4ee00ccd…`, base `acf9dba`: ready. It notes that the trial compared schemas but not rows for names that clash, which the planned tests do. One P2, fixed in the text only: the order of junction tables isn't fixed today, so their names aren't either.
 
 ## Outcome
 

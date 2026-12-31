@@ -50,24 +50,26 @@ There are two causes:
 
 `before` reverses the directions, as today. For a cursor without nulls, the SQL only changes for a descending nullable column. To know which columns are nullable, `BuildSeekCondition` takes columns instead of names. Values stay parameters, and names stay quoted.
 
-**3. A `FLOAT` value is rounded to 32 bits** in two places: when it is read from an ID or cursor, and when a create looks up its new row. `DOUBLE` doesn't change. Two rules keep this from finding another row:
+**3. A `FLOAT` value is rounded to 32 bits** when it is read from an ID or cursor, and when a create looks up its new row. `DOUBLE` doesn't change.
 
-- Only a value `v` with `1e-15 < |v| < 1e15` is rounded. The check is on the value before rounding, so both limits are left out. TiDB sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`, and rounding that text can give the other row's key. In a trial without this rule, a delete by one row's `id` removed the other.
-- A create doesn't round if the column has declared decimals, such as `FLOAT(9,2)`. TiDB rounds to the decimals first. In a trial without this rule, creating `100000.004` returned the existing row `100000.01`.
+- **IDs:** a value `v` is refused with an error unless it is 0 or `1e-15 < |v| < 1e15`. This is checked before rounding. TiDB sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`. Trials without this check could delete the wrong row, in one case also with today's code.
+- **Cursors:** every value is rounded, because a cursor only says where the next page starts.
+- **Creates:** the value isn't rounded if the column has declared decimals, such as `FLOAT(9,2)`. TiDB rounds to the decimals first. In a trial without this rule, creating `100000.004` returned the existing row `100000.01`.
 
-An ID is written with the shortest text for 32 bits, such as `0.12345679`, so it is the same as the row's own. This doesn't affect which row is found.
+An ID is written with the shortest text for 32 bits, such as `0.12345679`, so it is the same as the row's own.
 
 **Cost,** measured on v8.5.8 with TiKV, for pages of 25 from 50,000 rows of which 10,000 are null. When all columns go in the same direction, a page reads 26 index entries, before and after the change, also after a null. When they don't, such as `c DESC` with the key ascending, today's page reads the rest of the index: 20,000 entries in this case, and 30,000 with the 10,000 null rows that were missing.
 
 **What clients can notice**
 
 - Descending lists have more pages, because rows with null are there now.
-- Cursors and IDs that work today keep working, and keep their text.
+- Cursors and IDs that work today keep working, and keep their text, with one exception: an `id` with a `FLOAT` outside the range above. Nearly all of those find nothing today. Now they give an error, also the few that work, such as `1.31072e15`.
 - An old cursor from a row with null does what it does today: an error, or for text columns the wrong place. It can't be told apart from the text `<nil>`. Paging has to restart from the first page.
 
 **Known limits**
 
-- A `FLOAT` value other than 0 outside those limits isn't handled, also if it has few digits. Paging, IDs and creates do what they do today. An `id` usually finds nothing. For the few values that are exact in both forms, such as `1.31072e15`, it can find another row that has the same `id`, as today.
+- A row whose `FLOAT` key is outside that range is still listed, but can't be found or changed by its `id`.
+- Paging by a `FLOAT` outside that range works if the value has at most 6 digits. With more, a page can still repeat or skip rows, as today.
 - Creating a row with a `FLOAT(M,D)` key fails unless the value is exact in 32 bits, as today. Such keys do work in IDs, cursors, updates and deletes.
 - Whether a column is nullable comes from the schema snapshot. After an `ALTER TABLE`, descending pages can miss nulls until the next refresh.
 
@@ -81,7 +83,8 @@ The PR title is `fix:`, for release 0.14.1.
 - **A separate list of null positions in the cursor.** Two fields that can disagree, for no gain.
 - **Read the text `<nil>` as null for types that can't hold it.** It would save some old cursors, but adds a rule that has to stay.
 - **Select `FLOAT` columns as `DOUBLE`.** It would remove the 6-digit limit, but changes the SQL and the values shown for every query.
-- **Refuse a `FLOAT` outside the range in IDs and cursors.** Clearer than finding nothing, but some lists with such values can be paged today in one direction.
+- **Leave IDs with such a `FLOAT` as they are,** without rounding. In a composite key, rounding the other `FLOAT` could then make a wrong row match that doesn't match today.
+- **Refuse them in cursors too.** Some lists with such values can be paged today.
 - **Refuse `orderBy` on nullable columns.** It would break first pages that work today.
 
 ## Steps
@@ -89,7 +92,7 @@ The PR title is `fix:`, for release 0.14.1.
 1. Add the failing tests.
 2. Points 1 and 2.
 3. Point 3.
-4. In `docs/reference/graphql-schema.md`, say where nulls sort, that paging should restart from the first page after the upgrade if it was ordered by a nullable or `FLOAT` column, and the range in which `FLOAT` values work for paging and in IDs.
+4. In `docs/reference/graphql-schema.md`, say where nulls sort, that paging should restart from the first page after the upgrade if it was ordered by a nullable or `FLOAT` column, and the range in which a `FLOAT` key works in an `id`.
 5. Correct what is said about TiFlash and all-zero vectors, in the comment in `buildVectorConnectionSQL` and in point 2 of PLAN-024. TiFlash gives such a vector a `COSINE` distance of 1. It doesn't treat it as matching every condition. The SQL is right and doesn't change.
 
 ## Validation
@@ -98,7 +101,8 @@ The PR title is `fix:`, for release 0.14.1.
   - Each row once and in the order of the same SQL without paging, for each supported type except `SET`, nullable, with more nulls than a page holds. Ascending and descending, forward and backward, in pages of 1, 2 and 3.
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
   - `FLOAT`, `FLOAT(7,4)` and `FLOAT UNSIGNED` keys: paging, and find, update, connect and delete by `id`. Create for the two without decimals. The `id` in each answer is the row's own.
-  - Pairs of `FLOAT` keys that TiDB sends with the same 6 digits, and pairs on each side of both limits, where the text can land on the limit: a delete by one row's `id` doesn't remove the other. `1.31072e15` and its neighbour do what they do today. Pairs that differ in the last digit, inside the range: it removes the right one.
+  - Pairs of `FLOAT` keys that TiDB sends with the same 6 digits, such as `1.31072e15` and `1.3107203e15`, alone and in a composite key with 0.1, and pairs on each side of both limits: every find and delete by such an `id` is refused, and no row is removed. 0 works. Pairs inside the range that differ in the last digit: a delete removes the right one.
+  - Paging and creates with 1e20 and 1e-20.
   - A create with a `FLOAT(9,2)` key next to an existing row, such as `100000.004` and `100000.01`, alone and in a composite key: it never returns the other row.
   - Fixed cursors and IDs from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
 - **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back.
@@ -109,9 +113,9 @@ The PR title is `fix:`, for release 0.14.1.
 
 A throwaway version of this design, outside the repository, was run on both versions. Its output was compared by a script or by eye, not asserted:
 
-- Paging was right for each nullable type except `SET`, for two nullable columns in all four kinds of list, and for the `FLOAT` types inside the range.
+- Paging was right for each nullable type except `SET`, for two nullable columns in all four kinds of list, and for the `FLOAT` types, also with values such as 1e20 and 1e-20.
 - Finding a row by `id` worked for all three `FLOAT` types. Create, update, connect and delete were only tried with plain `FLOAT`.
-- The pairs of keys and the creates above behaved as described. The pairs with 6 digits also did on v8.5.8 with TiKV.
+- The pairs of keys and the creates above behaved as described.
 - The existing suite was run before the last changes to `FLOAT`. `TestEnumWithoutLabel` failed as expected, and 13 tests that need the full stack were skipped. A few tests about timeouts and shutdown failed while two runs shared this computer, some of them with today's code too, and passed when run again.
 
 ## Reviews
@@ -123,6 +127,7 @@ A throwaway version of this design, outside the repository, was run on both vers
 - 2026-12-31, Codex, read-only, review of the changes, commit `0e4c9b4`, file SHA-256 `28361a39…`, base `0c7cfd8`: changes required. Findings:
   - P1, fixed: a create with a `FLOAT(9,2)` key could return an existing row, and nested rows could be attached to it. Reproduced in the trial. Such creates stay as they are today.
   - P2, fixed: the limits weren't exact, writing an ID wasn't covered by them, and an `id` outside them doesn't always find nothing. Tested with `1.31072e15`. Today's code does the same there.
+- 2026-12-31, Codex, read-only, review of the changes, commit `24ecff7`, file SHA-256 `488b7a5e…`, base `0c7cfd8`: changes required. One P1, fixed: in a composite key, rounding one `FLOAT` could make another row match through a second one with an ambiguous value. It suggested not rounding any part of such a key. Refusing the `id` is simpler and also fixes the case that is wrong today, so the plan does that, and cursors always round.
 
 ## Outcome
 

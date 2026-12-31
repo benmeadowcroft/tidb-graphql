@@ -92,6 +92,14 @@ session because Claude's authorization covered plan review and separate approval
 the implementation was pending. No P0, P1 or P2 findings. Fixed the P3 by qualifying the
 reference example for schemas that expose DateTime.
 
+2026-12-30 (Pacific), Claude Code, read-only code review of `b441959...54e0e64` after
+authorization. Approved with no P0, P1 or P2 findings. Retained the current tests after
+checking both P3 observations. The handler subtests run sequentially and the integration
+fixture formats its own UTC RFC3339Nano timestamp, which needs no special escaping.
+The third P3 concerned completion status. Local work is complete and remote CI is pending.
+One correction to the review: the last eligible duplicate default overwrites the first
+during early validation. Duplicate declarations still return 422 with zero reads.
+
 ## Outcome
 
 B4 implemented locally on `fix/asof-variable-defaults`. The new request and handler tests

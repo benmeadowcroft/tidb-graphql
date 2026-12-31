@@ -2517,6 +2517,20 @@ func TestConvertColumnValue_EnumCoercion(t *testing.T) {
 	assert.Equal(t, int64(9), convertColumnValue(col, int64(9)))
 }
 
+func TestConvertColumnValue_EnumLabelBeforePosition(t *testing.T) {
+	col := introspection.Column{Name: "code", DataType: "enum", EnumValues: []string{"z", "a", "2", " a", " 1"}}
+
+	for _, label := range col.EnumValues {
+		assert.Equal(t, label, convertColumnValue(col, []byte(label)))
+		assert.Equal(t, label, convertColumnValue(col, label))
+	}
+	// A number is always a position. Text that isn't a label can be one.
+	assert.Equal(t, "a", convertColumnValue(col, int64(2)))
+	assert.Equal(t, "2", convertColumnValue(col, []byte("3")))
+	assert.Equal(t, "", convertColumnValue(col, []byte("")))
+	assert.Nil(t, convertColumnValue(col, nil))
+}
+
 func TestUUIDColumnResolver_NormalizesBinaryValue(t *testing.T) {
 	col := introspection.Column{
 		Name:             "id",

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2135,6 +2136,10 @@ func coerceEnumColumnValue(col introspection.Column, val interface{}) interface{
 }
 
 func enumStringOrOrdinalValue(col introspection.Column, raw string) (string, bool) {
+	// A label can be a number or start with a space, so look for it before reading a position.
+	if slices.Contains(col.EnumValues, raw) {
+		return raw, true
+	}
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", true

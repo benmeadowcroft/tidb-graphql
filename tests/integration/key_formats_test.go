@@ -307,8 +307,11 @@ func TestConnectChecks(t *testing.T) {
 		"CREATE TABLE menus (code SET('a','b') PRIMARY KEY, name VARCHAR(9) NOT NULL UNIQUE)", "INSERT INTO menus VALUES ('a,b','ab')",
 		"CREATE TABLE orders (id INT PRIMARY KEY, menu_code SET('a','b') NOT NULL, FOREIGN KEY(menu_code) REFERENCES menus(code))",
 		"CREATE TABLE codes (code VARCHAR(40) PRIMARY KEY, name VARCHAR(9) NOT NULL UNIQUE)", "INSERT INTO codes VALUES ('abc','bad')",
-		"CREATE TABLE uses (id INT PRIMARY KEY, code_id VARCHAR(40) NOT NULL, FOREIGN KEY(code_id) REFERENCES codes(code))")
-	s := buildUUIDSchema(t, db, map[string][]string{"uses": {"code_id"}})
+		"CREATE TABLE uses (id INT PRIMARY KEY, code_id VARCHAR(40) NOT NULL, FOREIGN KEY(code_id) REFERENCES codes(code))",
+		"CREATE TABLE tags (id INT PRIMARY KEY)", "INSERT INTO tags VALUES (1)",
+		"CREATE TABLE code_tags (code_id VARCHAR(40) NOT NULL, tag_id INT NOT NULL, PRIMARY KEY(code_id,tag_id), FOREIGN KEY(code_id) REFERENCES codes(code), FOREIGN KEY(tag_id) REFERENCES tags(id))",
+		"CREATE TABLE menu_tags (menu_code SET('a','b') NOT NULL, tag_id INT NOT NULL, PRIMARY KEY(menu_code,tag_id), FOREIGN KEY(menu_code) REFERENCES menus(code), FOREIGN KEY(tag_id) REFERENCES tags(id))")
+	s := buildUUIDSchema(t, db, map[string][]string{"uses": {"code_id"}, "code_tags": {"code_id"}})
 
 	message := func(mutation string) string {
 		return s.mutate(t, "mutation{"+mutation+"{__typename ... on InputValidationError{message}}}", "InputValidationError")
@@ -325,10 +328,19 @@ func TestConnectChecks(t *testing.T) {
 
 	s.mutate(t, `mutation{createOrder(input:{databaseId:1,menuCodeRefConnect:{byName:{name:"ab"}}}){__typename}}`, "CreateOrderSuccess")
 	assert.Equal(t, []string{"a,b"}, queryStrings(t, db, "SELECT menu_code FROM orders"))
+	s.mutate(t, `mutation{createTag(input:{databaseId:2,menusConnect:[{byName:{name:"ab"}}]}){__typename}}`, "CreateTagSuccess")
+	s.mutate(t, `mutation{createMenu(input:{code:[A],name:"a",ordersCreate:[{databaseId:2}],tagsConnect:[{id:"`+encodeStored(`["Tags",1]`)+`"}]}){__typename}}`, "CreateMenuSuccess")
+	assert.Equal(t, []string{"a"}, queryStrings(t, db, "SELECT menu_code FROM orders WHERE id=2"))
+	assert.Equal(t, []string{"a", "a,b"}, queryStrings(t, db, "SELECT menu_code FROM menu_tags ORDER BY tag_id"))
 
 	// The key isn't mapped to UUID, so it can be any text. The foreign key is mapped.
 	for _, connect := range []string{`{byName:{name:"bad"}}`, `{id:"` + encodeStored(`["Codes","abc"]`) + `"}`} {
 		message(`createUse(input:{databaseId:1,codeConnect:` + connect + `})`)
+		message(`createTag(input:{databaseId:9,codesConnect:[` + connect + `]})`)
 	}
-	assert.Empty(t, queryStrings(t, db, "SELECT id FROM uses"))
+	message(`createCode(input:{code:"def",name:"new",usesCreate:[{databaseId:1}]})`)
+	message(`createCode(input:{code:"def",name:"new",tagsConnect:[{id:"` + encodeStored(`["Tags",1]`) + `"}]})`)
+	assert.Empty(t, queryStrings(t, db, "SELECT id FROM uses UNION ALL SELECT tag_id FROM code_tags"))
+	assert.Equal(t, []string{"abc"}, queryStrings(t, db, "SELECT code FROM codes"), "the refused rows are rolled back")
+	assert.Equal(t, []string{"1", "2"}, queryStrings(t, db, "SELECT id FROM tags ORDER BY id"))
 }

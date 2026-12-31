@@ -1839,7 +1839,9 @@ func (r *Resolver) executeNestedCreate(
 			return fmt.Errorf("missing parent value for column %s while building nested create", parentCol)
 		}
 		fkInjectionCols[i] = rel.RemoteColumns[i]
-		fkInjectionVals[i] = parentValue
+		if fkInjectionVals[i], err = storedKeyForColumn(remoteTable, rel.RemoteColumns[i], parentValue); err != nil {
+			return err
+		}
 	}
 
 	for _, childInput := range childRows {
@@ -1922,7 +1924,9 @@ func (r *Resolver) executeM2MConnect(
 		if !ok {
 			return fmt.Errorf("missing parent value for column %s while building many-to-many connect", parentCol)
 		}
-		parentFKValues[i] = parentValue
+		if parentFKValues[i], err = storedKeyForColumn(junctionTable, rel.JunctionLocalFKColumns[i], parentValue); err != nil {
+			return err
+		}
 	}
 
 	for _, connectInput := range connectRows {
@@ -1949,8 +1953,12 @@ func (r *Resolver) executeM2MConnect(
 			values = append(values, parentFKValues[i])
 		}
 		for i, remoteCol := range rel.RemoteColumns {
+			value, err := storedKeyForColumn(junctionTable, rel.JunctionRemoteFKColumns[i], remoteValues[remoteCol])
+			if err != nil {
+				return err
+			}
 			columns = append(columns, rel.JunctionRemoteFKColumns[i])
-			values = append(values, remoteValues[remoteCol])
+			values = append(values, value)
 		}
 
 		query, err := planner.PlanInsert(junctionTable, columns, values)
@@ -2051,6 +2059,15 @@ func collectInputColumns(table introspection.Table, input map[string]interface{}
 
 // storedKey marks a key that connect read from a row or an ID, among the values that the client sent.
 type storedKey struct{ value interface{} }
+
+// storedKeyForColumn checks and converts a key from another row for the foreign key column that will hold it.
+func storedKeyForColumn(table introspection.Table, columnName string, value interface{}) (interface{}, error) {
+	col, ok := columnMap(table)[columnName]
+	if !ok {
+		return nil, fmt.Errorf("missing foreign key column %s on table %s", columnName, table.Name)
+	}
+	return normalizeMutationInputValue(*col, storedKey{value})
+}
 
 // normalizeMutationInputValue converts a value to the form that is stored.
 func normalizeMutationInputValue(col introspection.Column, value interface{}) (interface{}, error) {

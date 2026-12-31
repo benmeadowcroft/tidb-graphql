@@ -52,7 +52,8 @@ There are two causes:
 
 **3. A `FLOAT` value is rounded to 32 bits** when it is read from an ID or cursor, and when a create looks up its new row. `DOUBLE` doesn't change.
 
-- **IDs and creates refuse** a key value `v` unless it is 0 or `1e-15 < |v| < 1e15`. This is checked before rounding. TiDB often sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`. Trials without this check could delete the wrong row, or attach nested rows to the wrong parent. With a few values, today's code does both. A refused create is rolled back.
+- **IDs and creates refuse** a key value `v` unless it is 0 or `1e-15 < |v| < 1e15`. This is checked before rounding. TiDB often sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`. Trials without this check could delete the wrong row, or attach nested rows to the wrong parent. With a few values, today's code does both.
+  - In a create, the check covers the key of the new row and of each nested row, before that row is written. It also covers a `FLOAT` copied from a parent row into a foreign key, which can refer to a unique column that isn't the parent's key. If one is refused, nothing is saved.
 - **Cursors round every value,** because a cursor only says where the next page starts.
 - **Creates don't round** if the column has declared decimals, such as `FLOAT(9,2)`. TiDB rounds to the decimals first. In a trial without this rule, creating `100000.004` returned the existing row `100000.01`.
 
@@ -104,7 +105,7 @@ The PR title is `fix:`, for release 0.14.1, if Ben agrees with that above.
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
   - `FLOAT`, `FLOAT(7,4)` and `FLOAT UNSIGNED` keys: paging, and find, update, connect and delete by `id`. Create for the two without decimals. The `id` in each answer is the row's own.
   - Pairs of `FLOAT` keys that TiDB sends with the same 6 digits, such as `1.31072e15` and `1.3107203e15`, alone and in a composite key with 0.1, and pairs on each side of both limits: every find and delete by such an `id` is refused, and no row is removed. 0 works. Pairs inside the range that differ in the last digit: a delete removes the right one.
-  - Creates with `1.3107203e15` next to `1.31072e15`, alone, with nested rows and with a many-to-many connect: refused, and nothing is saved. The same with 0.1, 1e14 and 0: the nested rows belong to the new row.
+  - Creates with `1.3107203e15` next to `1.31072e15`, alone, with nested rows and with a many-to-many connect: refused, and nothing is saved. The same if only the second nested row has such a key, and if the nested rows refer to a unique `FLOAT` column. With 0.1, 1e14 and 0, the nested rows belong to the new row.
   - Paging with 1e20 and 1e-20.
   - A create with a `FLOAT(9,2)` key next to an existing row, such as `100000.004` and `100000.01`, alone and in a composite key: it never returns the other row.
   - Fixed cursors and IDs from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
@@ -119,7 +120,7 @@ A throwaway version of this design, outside the repository, was run on both vers
 - Paging was right for each nullable type except `SET`, for two nullable columns in all four kinds of list, and for the `FLOAT` types, also with values such as 1e20 and 1e-20.
 - Finding a row by `id` worked for all three `FLOAT` types. Create, update, connect and delete were only tried with plain `FLOAT`.
 - The pairs of keys and the creates above behaved as described, with prepared and interpolated parameters.
-- The existing suite was run before the last changes to `FLOAT`. `TestEnumWithoutLabel` failed as expected, and 13 tests that need the full stack were skipped. A few tests about timeouts and shutdown failed while two runs shared this computer, some of them with today's code too, and passed when run again.
+- The existing suite was run on the last version, one half on each TiDB version. Only `TestEnumWithoutLabel` failed, as expected. 13 tests that need the full stack were skipped.
 
 ## Reviews
 
@@ -135,6 +136,7 @@ A throwaway version of this design, outside the repository, was run on both vers
   - P1, fixed: a nested create with an ambiguous key could attach its rows to another parent. Reproduced with interpolated parameters. The trial had missed it, because its mutations always used prepared statements. That is corrected, and all cases were run again. Creates now refuse such keys, like IDs.
   - P1, for Ben: refusing IDs that work today is a breaking change, and creates are extra scope. Both are stated now.
   - P2, fixed: which errors clients get, and that paging by some values stays inexact.
+- 2026-12-31, Codex, read-only, review of the changes, commit `3887756`, file SHA-256 `edf3fad5…`, base `0c7cfd8`: changes required. It finds the two decisions for Ben stated fairly. One P1, fixed: the key of a nested row wasn't checked. The check is now where input is collected, for new and nested rows, and where a value is copied from a parent row.
 
 ## Outcome
 

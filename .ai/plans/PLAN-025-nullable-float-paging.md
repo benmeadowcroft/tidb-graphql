@@ -62,7 +62,7 @@ There are three causes:
 
 - **Primary key:** `PrimaryKeyColumns` returns nothing for the table, so the rest of the server treats it as a table without a primary key.
 - **Unique index:** no lookup or connect uses it. It still counts as an index for `orderBy`.
-- **Foreign key:** no relationship uses it, in either direction, also through a junction table.
+- **Foreign key:** no relationship uses it, in either direction, also through a junction table. These relationships are still built and named, and are dropped at the end of `ApplyWithNamespaces` in `internal/schemanaming`. Otherwise another relationship that wants the same name would take it over. The same goes for many-to-many and edge lists of a table with a marked primary key.
 
 The keys are marked and not removed, because finding junction tables and naming fields depend on them. A junction table stays one, hidden or not, and no other field gets a new name. Each mark logs a warning when the schema is built, with the table and the key.
 
@@ -120,8 +120,9 @@ A table can lose every way to reach it. If all tables do, the API only has the p
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
   - Fixed cursors from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
   - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes and foreign keys (two to one table, and in junction tables with two and three foreign keys). The new schema is compared with a recorded one from today. It may only lose types and fields, or make a column required as described above. The same with the key columns hidden by a filter, and with writes to some tables and columns denied.
+  - Two relationships that want the same field name, one of them through such a key: the other keeps the name that it has today, and its data. Comparing schemas doesn't show a mix-up here, so the rows are checked. For a single-row, a one-to-many and a many-to-many relationship.
   - A database in which every table has such a key still starts.
-  - In that database: an old `id` gets an error, lookups and connects by another unique column work, nested rows can be added, and other tables can still write, filter and sort such columns.
+  - In the database with all these keys: an old `id` gets an error, lookups and connects by another unique column work, nested rows can be added, and other tables can still write, filter and sort such columns.
   - The warnings name the table and columns.
 - **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back. Point 4 for each kind of key, with a `DECIMAL` key that doesn't change.
 - **Index:** repeat the measurement above with the final code.
@@ -143,6 +144,10 @@ A throwaway version of this design, outside the repository, was run on both vers
   - P1, fixed: the rule ran after the filters, so a hidden key column was missed. It runs before them now.
   - P1, fixed: removing foreign keys changed which tables are junction tables. It suggested keeping that information, and keys are now marked instead.
   - P2, fixed: the plan left out some losses. Marking also avoids two of them, a new field name and a new meaning for `id`.
+
+- 2026-12-31, Codex, read-only, review of the changes, commit `6e5c189`, file SHA-256 `78b99c70…`, base `acf9dba`: changes required. The earlier findings are addressed, and it found no use of a key that bypasses the marks. Findings:
+  - P1, fixed: if two relationships want the same name, leaving out the first gave its name to the second. They are now left out after naming. Tried in the trial with all three kinds of relationship.
+  - P2, fixed: a test was described for the wrong database.
 
 ## Outcome
 

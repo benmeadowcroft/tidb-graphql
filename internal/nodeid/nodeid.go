@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"tidb-graphql/internal/introspection"
@@ -30,6 +31,24 @@ func Encode(typeName string, pkValues ...interface{}) string {
 		return ""
 	}
 	return base64.StdEncoding.EncodeToString(data)
+}
+
+// EncodeValue returns a stored key value in the form that node IDs and cursors use. A Boolean column's 0 and 1 are written as false and
+// true, which keeps the IDs that clients already hold. Any other stored value is written as its number, so that it can be told apart from 1.
+func EncodeValue(col introspection.Column, value interface{}) interface{} {
+	if introspection.EffectiveGraphQLType(col) == sqltype.TypeBoolean {
+		switch value {
+		case int64(0):
+			return false
+		case int64(1):
+			return true
+		}
+	}
+	// The driver returns an unsigned integer too large for int64 as text, so a value parsed from an ID has to go back to that form.
+	if v, ok := value.(uint64); ok && v > math.MaxInt64 && !introspection.IsBit(col) {
+		return strconv.FormatUint(v, 10)
+	}
+	return value
 }
 
 // Decode parses a base64-encoded JSON array node ID and returns the type name and raw PK values.
@@ -54,13 +73,24 @@ func Decode(nodeID string) (string, []interface{}, error) {
 	return typeName, payload[1:], nil
 }
 
-// ParsePKValue converts a decoded JSON value into the Go type expected by a PK column.
+// ParsePKValue converts a decoded JSON value into the Go type expected by a PK column. A Boolean column gives the stored integer.
 func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("missing primary key value for %s", col.Name)
 	}
 
-	switch introspection.EffectiveGraphQLType(col) {
+	effectiveType := introspection.EffectiveGraphQLType(col)
+	if effectiveType == sqltype.TypeBoolean {
+		switch raw {
+		case false, "false":
+			return int64(0), nil
+		case true, "true":
+			return int64(1), nil
+		}
+		effectiveType = sqltype.TypeInt
+	}
+
+	switch effectiveType {
 	case sqltype.TypeInt, sqltype.TypeBigInt:
 		// Node IDs may decode numeric JSON values as json.Number/float64/uint64.
 		// Keep explicit range checks here so PK coercion cannot overflow when
@@ -81,13 +111,21 @@ func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error
 			return int64(v), nil
 		}
 
+		parseText := func(v string) (interface{}, error) {
+			if parsed, err := strconv.ParseInt(v, 10, 64); err == nil {
+				return parsed, nil
+			}
+			if introspection.IsBit(col) || strings.Contains(strings.ToLower(col.ColumnType), "unsigned") {
+				if parsed, err := strconv.ParseUint(v, 10, 64); err == nil {
+					return parsed, nil
+				}
+			}
+			return nil, fmt.Errorf("invalid integer value for %s", col.Name)
+		}
+
 		switch v := raw.(type) {
 		case json.Number:
-			parsed, err := strconv.ParseInt(v.String(), 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("invalid integer value for %s", col.Name)
-			}
-			return parsed, nil
+			return parseText(v.String())
 		case float64:
 			parsed, err := parseFloat(v)
 			if err != nil {
@@ -119,11 +157,11 @@ func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error
 			}
 			return parsed, nil
 		case string:
-			parsed, err := strconv.ParseInt(v, 10, 64)
-			if err != nil {
+			// IDs up to v0.14.0 held the bytes of a BIT key as text, so "1" was the key 49. Reading it as a number would find another row.
+			if introspection.IsBit(col) {
 				return nil, fmt.Errorf("invalid integer value for %s", col.Name)
 			}
-			return parsed, nil
+			return parseText(v)
 		default:
 			return nil, fmt.Errorf("invalid integer value for %s", col.Name)
 		}
@@ -162,58 +200,6 @@ func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error
 			return strconv.FormatFloat(float64(v), 'f', -1, 32), nil
 		default:
 			return fmt.Sprintf("%v", v), nil
-		}
-	case sqltype.TypeBoolean:
-		parseNumeric := func(v float64) (bool, error) {
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return false, fmt.Errorf("invalid boolean value for %s", col.Name)
-			}
-			return v != 0, nil
-		}
-		switch v := raw.(type) {
-		case bool:
-			return v, nil
-		case json.Number:
-			f, err := strconv.ParseFloat(v.String(), 64)
-			if err != nil {
-				return nil, fmt.Errorf("invalid boolean value for %s", col.Name)
-			}
-			return parseNumeric(f)
-		case int:
-			return v != 0, nil
-		case int8:
-			return v != 0, nil
-		case int16:
-			return v != 0, nil
-		case int32:
-			return v != 0, nil
-		case int64:
-			return v != 0, nil
-		case uint:
-			return v != 0, nil
-		case uint8:
-			return v != 0, nil
-		case uint16:
-			return v != 0, nil
-		case uint32:
-			return v != 0, nil
-		case uint64:
-			return v != 0, nil
-		case float32:
-			return parseNumeric(float64(v))
-		case float64:
-			return parseNumeric(v)
-		case string:
-			if parsed, err := strconv.ParseFloat(v, 64); err == nil {
-				return parsed != 0, nil
-			}
-			parsed, err := strconv.ParseBool(v)
-			if err != nil {
-				return nil, fmt.Errorf("invalid boolean value for %s", col.Name)
-			}
-			return parsed, nil
-		default:
-			return nil, fmt.Errorf("invalid boolean value for %s", col.Name)
 		}
 	case sqltype.TypeDate:
 		switch v := raw.(type) {

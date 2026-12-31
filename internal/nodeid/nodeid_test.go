@@ -78,21 +78,64 @@ func TestParsePKValue_Int(t *testing.T) {
 func TestParsePKValue_BooleanNumeric(t *testing.T) {
 	col := introspection.Column{Name: "is_active", DataType: "tinyint", ColumnType: "tinyint(1)"}
 
-	value, err := ParsePKValue(col, 0.0)
-	require.NoError(t, err)
-	assert.Equal(t, false, value)
+	for _, tc := range []struct {
+		raw  any
+		want int64
+	}{
+		{false, 0}, {true, 1}, {"false", 0}, {"true", 1}, {0.0, 0}, {2.0, 2}, {"0", 0}, {"2", 2}, {json.Number("2"), 2}, {json.Number("-1"), -1},
+	} {
+		value, err := ParsePKValue(col, tc.raw)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, value, "%#v", tc.raw)
+	}
+	for _, raw := range []any{"yes", 1.5, json.Number("1.5"), []any{true}} {
+		_, err := ParsePKValue(col, raw)
+		require.Error(t, err, "%#v", raw)
+	}
+}
 
-	value, err = ParsePKValue(col, 2.0)
-	require.NoError(t, err)
-	assert.Equal(t, true, value)
+func TestEncodeValue(t *testing.T) {
+	boolean := introspection.Column{Name: "code", DataType: "tinyint", ColumnType: "tinyint(1)"}
+	asInt := boolean
+	asInt.HasOverrideType, asInt.OverrideType = true, sqltype.TypeInt
+	for _, tc := range []struct {
+		col         introspection.Column
+		value, want any
+	}{
+		{boolean, int64(0), false}, {boolean, int64(1), true}, {boolean, int64(2), int64(2)}, {boolean, int64(-1), int64(-1)}, {boolean, true, true}, {boolean, nil, nil},
+		{asInt, int64(1), int64(1)}, {introspection.Column{Name: "code", DataType: "bit"}, uint64(1), uint64(1)},
+		{introspection.Column{Name: "code", DataType: "bit"}, uint64(math.MaxUint64), uint64(math.MaxUint64)},
+		{introspection.Column{Name: "code", DataType: "bigint", ColumnType: "bigint unsigned"}, uint64(math.MaxInt64), uint64(math.MaxInt64)},
+		{introspection.Column{Name: "code", DataType: "bigint", ColumnType: "bigint unsigned"}, uint64(math.MaxUint64), "18446744073709551615"},
+	} {
+		assert.Equal(t, tc.want, EncodeValue(tc.col, tc.value))
+	}
+}
 
-	value, err = ParsePKValue(col, "0")
-	require.NoError(t, err)
-	assert.Equal(t, false, value)
-
-	value, err = ParsePKValue(col, "2")
-	require.NoError(t, err)
-	assert.Equal(t, true, value)
+func TestParsePKValue_LargeIntegers(t *testing.T) {
+	const maxInt, aboveInt, maxUint, aboveUint = "9223372036854775807", "9223372036854775808", "18446744073709551615", "18446744073709551616"
+	signed := introspection.Column{Name: "id", DataType: "bigint", ColumnType: "bigint(20)"}
+	unsigned := introspection.Column{Name: "id", DataType: "bigint", ColumnType: "bigint(20) unsigned"}
+	bit := introspection.Column{Name: "id", DataType: "bit", ColumnType: "bit(64)"}
+	for _, tc := range []struct {
+		col  introspection.Column
+		raw  any
+		want any // nil if it is refused
+	}{
+		{signed, json.Number(maxInt), int64(math.MaxInt64)}, {signed, maxInt, int64(math.MaxInt64)}, {signed, json.Number(aboveInt), nil}, {signed, aboveInt, nil}, {signed, maxUint, nil},
+		{unsigned, json.Number(maxInt), int64(math.MaxInt64)}, {unsigned, aboveInt, uint64(math.MaxInt64) + 1}, {unsigned, json.Number(maxUint), uint64(math.MaxUint64)}, {unsigned, maxUint, uint64(math.MaxUint64)}, {unsigned, aboveUint, nil},
+		{bit, json.Number(maxInt), int64(math.MaxInt64)}, {bit, json.Number(aboveInt), uint64(math.MaxInt64) + 1}, {bit, json.Number(maxUint), uint64(math.MaxUint64)}, {bit, json.Number(aboveUint), nil},
+		// The text of a BIT key's bytes, from an old ID.
+		{bit, "1", nil}, {bit, "\x00", nil},
+	} {
+		value, err := ParsePKValue(tc.col, tc.raw)
+		if tc.want == nil {
+			require.Error(t, err, "%s %#v", tc.col.ColumnType, tc.raw)
+			continue
+		}
+		require.NoError(t, err, "%s %#v", tc.col.ColumnType, tc.raw)
+		assert.Equal(t, tc.want, value)
+	}
 }
 
 func TestParsePKValue_String(t *testing.T) {

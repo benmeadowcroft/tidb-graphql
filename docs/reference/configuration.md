@@ -448,6 +448,7 @@ Supported mapped SQL storage types are:
 `tinyint1_*_columns` is also case-insensitive SQL-name pattern matching (table + column), with wildcard merge semantics. Precedence rules:
 - `tinyint1_int_columns` wins over `tinyint1_boolean_columns` when both match.
 - both mappings only apply to SQL `TINYINT(1)` columns; other targets are rejected during schema build.
+- changing a column from `Boolean` to `Int` makes existing node IDs and cursors invalid where they hold `true` or `false` for it. Changing it from `Int` to `Boolean` doesn't.
 
 ## naming
 

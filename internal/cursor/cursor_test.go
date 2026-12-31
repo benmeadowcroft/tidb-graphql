@@ -212,3 +212,34 @@ func TestParseVectorCursorValues_Errors(t *testing.T) {
 		t.Fatal("expected invalid PK error")
 	}
 }
+
+func TestEncodeValueRoundTrip(t *testing.T) {
+	boolean := introspection.Column{Name: "code", DataType: "tinyint", ColumnType: "tinyint(1)"}
+	bit := introspection.Column{Name: "code", DataType: "bit", ColumnType: "bit(8)"}
+	for _, tc := range []struct {
+		col    introspection.Column
+		stored any
+		text   string
+		parsed any
+	}{
+		{boolean, int64(0), "false", int64(0)}, {boolean, int64(1), "true", int64(1)}, {boolean, int64(2), "2", int64(2)},
+		{bit, uint64(1), "unsigned:1", int64(1)}, {bit, uint64(49), "unsigned:49", int64(49)},
+	} {
+		_, _, _, values, err := DecodeCursor(EncodeCursor("Row", "code", []string{"ASC"}, EncodeValue(tc.col, tc.stored)))
+		if err != nil || len(values) != 1 || values[0] != tc.text {
+			t.Fatalf("%v: got %q, %v, want %q", tc.stored, values, err, tc.text)
+		}
+		parsed, err := ParseCursorValues(values, []introspection.Column{tc.col})
+		if err != nil || parsed[0] != tc.parsed {
+			t.Errorf("%v: got %v, %v, want %v", tc.stored, parsed, err, tc.parsed)
+		}
+	}
+	for _, old := range []string{"1", "\x00", ""} {
+		if _, err := ParseCursorValues([]string{old}, []introspection.Column{bit}); err == nil {
+			t.Errorf("the old BIT cursor value %q was accepted", old)
+		}
+	}
+	if _, err := ParseCursorValues([]string{"unsigned:1"}, []introspection.Column{boolean}); err == nil {
+		t.Error("the BIT form was accepted for another type")
+	}
+}

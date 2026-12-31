@@ -167,6 +167,11 @@ func validateUUIDOverrideColumn(col Column) error {
 	}
 }
 
+// IsBit reports whether a column has the SQL type BIT. The driver returns its values as big-endian bytes.
+func IsBit(col Column) bool {
+	return strings.EqualFold(col.DataType, "bit")
+}
+
 func isTinyIntOne(col Column) bool {
 	typeSpec := strings.ToLower(strings.TrimSpace(col.ColumnType))
 	if typeSpec == "" {

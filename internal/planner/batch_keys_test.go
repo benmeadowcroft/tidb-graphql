@@ -16,7 +16,7 @@ func TestBatchKeyCasts(t *testing.T) {
 		{"int", "INT(11)", "SIGNED"}, {"tinyint", "tinyint(1)", "SIGNED"}, {"bigint", "bigint(20) unsigned", "UNSIGNED"},
 		{"mediumint", "mediumint(8) zerofill", "UNSIGNED"}, {"smallint", "smallint signed", "SIGNED"},
 		{"decimal", "decimal(65,30) unsigned", "DECIMAL(65,30)"}, {"decimal", "decimal(65,0)", "DECIMAL(65,0)"},
-		{"bit", "bit(8)", ""}, {"varchar", "varchar(255)", ""},
+		{"bit", "bit(8)", "UNSIGNED"}, {"varchar", "varchar(255)", ""},
 	} {
 		got, err := keyCast(introspection.Column{DataType: tc.typ, ColumnType: tc.decl})
 		require.NoError(t, err, tc.decl)

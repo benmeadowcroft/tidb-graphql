@@ -303,6 +303,9 @@ func buildAggregateResult(columns []planner.AggregateColumn, table introspection
 			}
 		case planner.AggregateAny:
 			value = convertValue(anyValues[i])
+			if column := tableColumn(table, col.ColumnName); column != nil && introspection.IsBit(*column) {
+				value = coerceBitColumnValue(anyValues[i])
+			}
 			hasValue = true
 		}
 
@@ -336,6 +339,15 @@ func buildAggregateResult(columns []planner.AggregateColumn, table introspection
 	}
 
 	return result
+}
+
+func tableColumn(table introspection.Table, name string) *introspection.Column {
+	for i := range table.Columns {
+		if table.Columns[i].Name == name {
+			return &table.Columns[i]
+		}
+	}
+	return nil
 }
 
 func aggregateColumnsKey(columns []planner.AggregateColumn) string {

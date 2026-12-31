@@ -540,7 +540,7 @@ func (r *Resolver) makeNodeIDResolver(table introspection.Table, pkCols []intros
 			if !ok {
 				return nil, fmt.Errorf("missing primary key field %s", fieldName)
 			}
-			values[i] = value
+			values[i] = nodeid.EncodeValue(col, value)
 		}
 		encoded := nodeid.Encode(introspection.GraphQLTypeName(table), values...)
 		if encoded == "" {
@@ -775,7 +775,7 @@ func encodeCursorFromRow(row map[string]interface{}, plan *planner.ConnectionPla
 	values := make([]interface{}, len(plan.CursorColumns))
 	for i, col := range plan.CursorColumns {
 		fieldName := introspection.GraphQLFieldName(col)
-		values[i] = row[fieldName]
+		values[i] = cursor.EncodeValue(col, row[fieldName])
 	}
 	return cursor.EncodeCursor(typeName, plan.OrderByKey, plan.OrderBy.Directions, values...)
 }
@@ -916,7 +916,7 @@ func (r *Resolver) makeVectorConnectionResolver(table introspection.Table, vecto
 			cursorValues = append(cursorValues, distance)
 			for _, pk := range plan.PKColumns {
 				pkField := introspection.GraphQLFieldName(pk)
-				cursorValues = append(cursorValues, node[pkField])
+				cursorValues = append(cursorValues, cursor.EncodeValue(pk, node[pkField]))
 			}
 			encodedCursor := cursor.EncodeCursor(introspection.GraphQLTypeName(plan.Table), plan.OrderByKey, plan.CursorDirections, cursorValues...)
 
@@ -2074,12 +2074,17 @@ func convertValue(val interface{}) interface{} {
 	return val
 }
 
+// convertColumnValue returns the value a row holds for a column. Relationships, node IDs, cursors and writes use that value as a key
+// again, so it must not lose what is stored. Changing it for display belongs in the scalar or the field's resolver.
 func convertColumnValue(col introspection.Column, val interface{}) interface{} {
 	// TiFlash/vector-index execution can return ENUM values as ordinals (1-based)
 	// instead of their string literals. Coerce ordinals back to enum strings so
 	// GraphQL enum serialization remains stable across storage engines.
 	if strings.EqualFold(col.DataType, "enum") {
 		return coerceEnumColumnValue(col, val)
+	}
+	if introspection.IsBit(col) {
+		return coerceBitColumnValue(val)
 	}
 
 	switch introspection.EffectiveGraphQLType(col) {
@@ -2193,38 +2198,9 @@ func enumOrdinalValue(raw interface{}) (int64, bool) {
 	}
 }
 
+// coerceBooleanColumnValue keeps the stored integer, which the Boolean scalar shows as false for 0 and true for anything else.
 func coerceBooleanColumnValue(val interface{}) interface{} {
-	if val == nil {
-		return nil
-	}
-
 	switch v := val.(type) {
-	case bool:
-		return v
-	case int:
-		return v != 0
-	case int8:
-		return v != 0
-	case int16:
-		return v != 0
-	case int32:
-		return v != 0
-	case int64:
-		return v != 0
-	case uint:
-		return v != 0
-	case uint8:
-		return v != 0
-	case uint16:
-		return v != 0
-	case uint32:
-		return v != 0
-	case uint64:
-		return v != 0
-	case float32:
-		return v != 0
-	case float64:
-		return v != 0
 	case []byte:
 		return coerceBooleanColumnValue(string(v))
 	case string:
@@ -2232,16 +2208,32 @@ func coerceBooleanColumnValue(val interface{}) interface{} {
 		if raw == "" {
 			return false
 		}
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			return parsed
+		}
 		if parsed, err := strconv.ParseFloat(raw, 64); err == nil {
 			return parsed != 0
 		}
 		if parsed, err := strconv.ParseBool(raw); err == nil {
 			return parsed
 		}
-		return convertValue(v)
+		return v
 	default:
-		return convertValue(v)
+		return v
 	}
+}
+
+// coerceBitColumnValue reads the big-endian bytes of a BIT value as a number.
+func coerceBitColumnValue(val interface{}) interface{} {
+	b, ok := val.([]byte)
+	if !ok || len(b) > 8 {
+		return convertValue(val)
+	}
+	var n uint64
+	for _, c := range b {
+		n = n<<8 | uint64(c)
+	}
+	return n
 }
 
 func parseSetColumnValue(val interface{}) interface{} {

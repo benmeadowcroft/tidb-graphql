@@ -250,6 +250,7 @@ func TestParseCursorValues_Enum(t *testing.T) {
 	enum := introspection.Column{Name: "code", DataType: "ENUM", EnumValues: []string{"z", "a", "2", " a", "it's"}}
 	unread := introspection.Column{Name: "code", DataType: "enum"} // its definition couldn't be parsed
 	set := introspection.Column{Name: "code", DataType: "set", EnumValues: []string{"z", "a"}}
+	backslash := introspection.Column{Name: "code", DataType: "enum", ColumnType: `enum('a\b','ab','c')`, EnumValues: []string{"ab", "ab", "c"}}
 	for _, tc := range []struct {
 		col   introspection.Column
 		value string
@@ -258,6 +259,7 @@ func TestParseCursorValues_Enum(t *testing.T) {
 		{enum, "z", int64(1)}, {enum, "a", int64(2)}, {enum, "2", int64(3)}, {enum, " a", int64(4)}, {enum, "it's", int64(5)},
 		{enum, "", ""}, {enum, "<nil>", "<nil>"}, {enum, "A", "A"}, {enum, "removed", "removed"}, {enum, "1", "1"},
 		{unread, "z", "z"}, {set, "a", "a"},
+		{backslash, "ab", "ab"}, {backslash, "c", "c"},
 	} {
 		values, err := ParseCursorValues([]string{tc.value}, []introspection.Column{tc.col})
 		if err != nil || values[0] != tc.want {

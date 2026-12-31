@@ -43,8 +43,9 @@ func parseValue(col introspection.Column, value string) (interface{}, error) {
 		return nodeid.ParsePKValue(col, json.Number(number))
 	}
 	// TiDB sorts an ENUM by position, but compares it with text by its label. Only a number is compared by position. Other text, such as
-	// the empty value that TiDB stores for invalid input, has no position here.
-	if strings.EqualFold(col.DataType, "enum") {
+	// the empty value that TiDB stores for invalid input, has no position here. A definition with a backslash isn't parsed correctly, so
+	// a label could get another one's position.
+	if strings.EqualFold(col.DataType, "enum") && !strings.Contains(col.ColumnType, `\`) {
 		if i := slices.Index(col.EnumValues, value); i >= 0 {
 			return int64(i + 1), nil
 		}

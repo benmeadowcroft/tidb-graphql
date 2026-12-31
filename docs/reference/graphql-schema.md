@@ -41,6 +41,9 @@ either `time` or `offsetSeconds`:
 }
 ```
 
+- Both arguments accept variables with defaults. For example, with `query($s: Int = -5)` and
+  `@asOf(offsetSeconds: $s)`, omitting `s` reads five seconds before the request's validation time.
+  Supplying `s` overrides the default. An explicit `{"variables":{"s":null}}` is rejected.
 - It's only allowed on root query fields, including `node` and [namespaces](#root-schema-structure). The time can't be
   in the future, and has to be within TiDB's garbage collection period.
 - Fields in one query can use different times if each has its own alias.

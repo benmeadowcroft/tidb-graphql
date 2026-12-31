@@ -45,8 +45,8 @@ func TestAsOfHistoricalRootQuery(t *testing.T) {
 	requireIntegrationEnv(t)
 
 	fixture := setupAsOfHistoricalFixture(t, asOfHistoricalRootPort)
-	result := executeGraphQLHTTPRaw(t, fixture.port, `
-		query($postID: Int!, $asOf: DateTime!) {
+	result := executeGraphQLHTTPRaw(t, fixture.port, fmt.Sprintf(`
+		query($postID: Int!, $asOf: DateTime!, $marker: DateTime = %q) {
 			current: posts(where: { databaseId: { eq: $postID } }) {
 				nodes {
 					databaseId
@@ -59,8 +59,14 @@ func TestAsOfHistoricalRootQuery(t *testing.T) {
 					title
 				}
 			}
+			defaulted: posts(where: { databaseId: { eq: $postID } }) @asOf(time: $marker) {
+				nodes {
+					databaseId
+					title
+				}
+			}
 		}
-	`, map[string]interface{}{
+	`, fixture.markerTime), map[string]interface{}{
 		"postID": fixture.temporalPostID,
 		"asOf":   fixture.markerTime,
 	}, "")
@@ -73,6 +79,7 @@ func TestAsOfHistoricalRootQuery(t *testing.T) {
 
 	pastNodes := requireCollectionNodes(t, result.Data, "past")
 	require.Len(t, pastNodes, 1, "historical query should return deleted row")
+	require.Equal(t, pastNodes, requireCollectionNodes(t, result.Data, "defaulted"))
 	post := pastNodes[0].(map[string]interface{})
 	assert.EqualValues(t, fixture.temporalPostID, post["databaseId"])
 	assert.Equal(t, asOfTemporalPostTitle, post["title"])

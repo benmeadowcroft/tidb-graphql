@@ -13,11 +13,12 @@ Paging by an `ENUM` column visits every row once, and an `ENUM` value is shown a
 
 - Included:
   - Cursors that hold an `ENUM` value, as a key or as an `orderBy` column, for root and related lists and for vector search.
-  - Reading an `ENUM` value whose label is a number or has spaces around it. Cursors, IDs and relationships are built from that value, so paging can't be right without it.
+  - Reading an `ENUM` value whose label is a number or starts with a space. (TiDB drops spaces at the end of a label.) Cursors, IDs and relationships are built from that value, so paging can't be right without it.
 - Excluded:
   - `SET`. TiDB compares a `SET` with a number as floating point, so the same fix is wrong for a column with more than 53 members. IDs with a `SET` key are also refused.
   - `FLOAT`. Its fault is precision, not order.
   - Nulls. Paging still stops at them or skips some, as for other types.
+  - Labels with a backslash. See Known limits.
 
 ## What happens today
 
@@ -46,13 +47,15 @@ the position instead of the label, but it runs for every query.
 
 **What clients can notice**
 
-- Numeric labels, and labels that start or end with a space, now show the right value. The `id` of a row with such a key changes. An old one still finds the row that it finds today, which is the wrong one, so clients should fetch those rows again.
-- Other values, IDs and cursors stay the same. A cursor from before the upgrade resumes at the right place, except for a numeric label, where it holds the wrong label.
+- Numeric labels, and labels that start with a space, now show the right value. The `id` of a row with such a key changes.
+- **An old ID or cursor for such a label stays wrong.** With `ENUM('z','a','2')`, the old `id` for `'2'` holds `a`, so a mutation with it still changes the row `'a'`, as it does today. An old cursor holds `a` too, so it can repeat or skip rows. The same happens with `ENUM('a',' a')`. They can't be refused, because they are identical to a correct ID or cursor for `'a'`. Clients should drop saved cursors and fetch IDs again before they write.
+- Other values, IDs and cursors stay the same, and a cursor from before the upgrade resumes at the right place.
 
 **Known limits**
 
 - If TiFlash returns a position as text and that text is also a label, such as `2`, it is read as the label. The two can't be told apart. Today, the label is wrong in every query instead. I couldn't test TiFlash, because the local and CI databases don't have it.
 - Positions come from the schema snapshot. If labels are reordered with `ALTER TABLE`, pages can be wrong until the next refresh.
+- The labels must have been read correctly. If the column definition can't be parsed, the server logs a warning and has no labels, and paging is as wrong as today. TiDB doesn't escape a backslash in the definition, but our parser takes it as an escape: `a\b` is read as `ab`, and `a\` can't be parsed. Such labels aren't fixed here, because correcting the parser changes the names of values in the GraphQL schema, and also affects `SET`.
 
 The PR title would be `fix:`, for release 0.14.1.
 
@@ -70,7 +73,7 @@ The PR title would be `fix:`, for release 0.14.1.
 1. Add failing integration tests for everything in Validation, and unit tests for `parseValue` and `enumStringOrOrdinalValue`.
 2. Points 1 and 2, in `internal/cursor/cursor.go`.
 3. Point 3, in `internal/resolver/resolver.go`.
-4. Docs: in `docs/reference/graphql-schema.md`, that `ENUM` columns sort in the order the labels are declared, and that rows with a numeric label need to be fetched again after the upgrade.
+4. Docs: in `docs/reference/graphql-schema.md`, that `ENUM` columns sort in the order the labels are declared, and that after the upgrade, saved cursors should be dropped and IDs fetched again for labels that are numeric or start with a space.
 
 ## Validation
 
@@ -81,6 +84,8 @@ New tests check the rows and the stored data, not only that there is no error. T
 - **Values.** Numeric labels are shown as themselves, in normal queries and in vector search, with prepared and interpolated parameters.
 - **IDs and writes.** With a numeric key, each row is found, updated, deleted and connected by its own `id`, and no other row changes. Relationships give the right rows in both directions.
 - **Unchanged.** A fixed cursor and a fixed ID from today, for labels that aren't numeric, still work and are still what the server gives. A nullable `ENUM`, and one with an empty value, page as alphabetical ones do today. A position that isn't a label is still turned into its label.
+- **Old IDs and cursors.** One from today for `'2'` and for `' a'` does what is described above.
+- **No labels.** When the definition couldn't be parsed, a cursor is passed on as text, with no error.
 - **Index.** Repeat the measurement above with the final code.
 - All other tests pass unedited, and `just fmt tidy vet lint test-race` and `just test-integration-local-full` pass.
 
@@ -88,5 +93,10 @@ A throwaway version of this design, outside the repository, added about 10 lines
 cover the full integration suite or TiFlash.
 
 ## Reviews
+
+- 2026-12-31, Codex, read-only, plan review, commit `1914c14`, file SHA-256 `3dbe9487…`, base `7da430b`: changes required. It would choose the same design for cursors, and agrees with the scope. Findings:
+  - P1, open: if TiFlash returns positions as text, a vector search that is right today would show the wrong label when that position is also a label. What TiFlash returns has to be known before point 3 is settled.
+  - P1, fixed: old cursors for labels that start with a space are affected too, and what an old ID can do wasn't stated clearly. Whether to accept that is for Ben.
+  - P2, fixed: without parsed labels, paging stays wrong. It is now a known limit, with a test. Checking it showed that labels with a backslash are read wrongly.
 
 ## Outcome

@@ -1,6 +1,6 @@
 # PLAN-022: IDs, cursors and writes for UUID, binary and time keys
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: High (public GraphQL API: IDs and cursors. Data integrity: which row a mutation reads and connects)
 Last updated: 2026-12-31 (UTC)
@@ -127,5 +127,25 @@ tests all passed except the one in step 4. It didn't cover vector search, compos
   - P1: with only the foreign key mapped to `UUID`, `connect` could store a key that isn't a UUID. The check stays.
   - P2: two statements about what clients notice were too broad, on hand-written IDs and on filters.
 - 2026-12-31, Ben approved the plan in the Claude Code session, file SHA-256 `37a18d67…`, base `44e2f4e`.
+- 2026-12-31, Codex, read-only, code review of `44e2f4e...bb347ff`: changes required. One P1, fixed: the parent's key in a nested create, and both keys in a many-to-many `connect`, were stored without the UUID check. `main` didn't check them either.
+- 2026-12-31, Codex, read-only, code review of the change since, `bb347ff...378925a`: ready, with no findings.
 
 ## Outcome
+
+Implemented as planned and code reviewed on 2026-12-31. GitHub Releases shows which version includes it.
+
+Two effects of the code review's fix weren't in the plan:
+
+- A nested create or a many-to-many `connect` is now refused if it would store text that isn't a UUID in a column mapped to `UUID`. Before, only an ordinary `connect` was. It takes a relationship with only the foreign key mapped.
+- Both now work with a `SET` key. They gave an internal error.
+
+Passed locally, on an Apple silicon Mac:
+
+- The new tests failed before the change, on v8.5.5 and v8.5.8, apart from the `INT` and whole-second `DATETIME` controls, vector search with a `YEAR` key, and the `connect` checks that had to stay. All pass on both versions after it.
+- 12 deliberate mistakes, one at a time, each made at least one test fail. This was before the code review's fix. The tests added with that fix fail without it.
+- `just fmt vet lint test-race`, with no dependency change.
+- `just test-integration-local-full`, with TiKV and PD, on `378925a`: all 160 passed and none were skipped.
+
+`TestParsePKValue_UUIDText` is the only existing test whose expected result changed.
+
+Follow-up: paging by `ENUM`, `SET`, `FLOAT` and nullable columns is still wrong, and needs its own plan.

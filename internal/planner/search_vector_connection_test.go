@@ -1,6 +1,9 @@
 package planner
 
 import (
+	"fmt"
+	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -344,5 +347,91 @@ func TestPlanVectorSearchConnection_AfterCursorRejectsModeMismatch(t *testing.T)
 	)
 	if err == nil || !strings.Contains(err.Error(), "invalid after cursor") {
 		t.Fatalf("expected after cursor mismatch error, got %v", err)
+	}
+}
+
+func TestPlanVectorSearchConnection_LeavesOutRowsWithoutDistance(t *testing.T) {
+	const norm = "VEC_L2_NORM(`embedding`) > 0"
+	table := vectorConnectionAutoEmbeddingTestTable()
+	table.Indexes = []introspection.Index{{Name: "title", Columns: []string{"title"}}}
+	vectorCol, pkCols := table.Columns[1], introspection.PrimaryKeyColumns(table)
+	vector := []interface{}{0.1, 0.2, 0.3}
+	zeros := []interface{}{0, 0, 1e-46} // 1e-46 is zero as a 32-bit float
+
+	for _, tc := range []struct {
+		metric     VectorDistanceMetric
+		mode       vectorSearchInputMode
+		input      interface{}
+		function   string
+		arg        string
+		conditions []string
+	}{
+		{VectorDistanceMetricCosine, vectorSearchInputModeVector, vector, "VEC_COSINE_DISTANCE", "[0.1,0.2,0.3]", []string{norm}},
+		{VectorDistanceMetricCosine, vectorSearchInputModeVector, zeros, "VEC_COSINE_DISTANCE", "[0,0,1e-46]", []string{norm, "FALSE"}},
+		{VectorDistanceMetricCosine, vectorSearchInputModeText, "zeros", "VEC_EMBED_COSINE_DISTANCE", "zeros", []string{norm}},
+		{VectorDistanceMetricL2, vectorSearchInputModeVector, vector, "VEC_L2_DISTANCE", "[0.1,0.2,0.3]", nil},
+		{VectorDistanceMetricL2, vectorSearchInputModeVector, zeros, "VEC_L2_DISTANCE", "[0,0,1e-46]", nil},
+		{VectorDistanceMetricL2, vectorSearchInputModeText, "zeros", "VEC_EMBED_L2_DISTANCE", "zeros", nil},
+	} {
+		for _, where := range []bool{false, true} {
+			for _, after := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s(%s) where=%t after=%t", tc.function, tc.arg, where, after), func(t *testing.T) {
+					args := map[string]interface{}{"metric": string(tc.metric), string(tc.mode): tc.input, "first": 2}
+					wantArgs := []interface{}{tc.arg}
+					var conditions []string
+					if where {
+						args["where"] = map[string]interface{}{"OR": []interface{}{
+							map[string]interface{}{"title": map[string]interface{}{"eq": "a"}}, map[string]interface{}{"title": map[string]interface{}{"eq": "b"}},
+						}}
+						wantArgs = append(wantArgs, "a", "b")
+						conditions = append(conditions, "(`title` = ? OR `title` = ?)")
+					}
+					conditions = append(conditions, tc.conditions...)
+
+					want := "SELECT `vector_ranked`.`id`, `vector_ranked`.`__vector_distance` AS `__vector_distance` FROM (SELECT `id`, " +
+						tc.function + "(`embedding`, ?) AS `__vector_distance` FROM `docs`"
+					if len(conditions) > 0 {
+						want += " WHERE " + strings.Join(conditions, " AND ")
+					}
+					want += ") AS vector_ranked WHERE `__vector_distance` < 1e308"
+					if after {
+						key := vectorOrderByKey(table, vectorCol, tc.metric, tc.mode, pkCols)
+						args["after"] = cursor.EncodeCursor(introspection.GraphQLTypeName(table), key, []string{"ASC", "ASC"}, 0.5, 10)
+						wantArgs = append(wantArgs, 0.5, 0.5, int64(10))
+						want += " AND ((`__vector_distance` > ?) OR (`__vector_distance` = ? AND `id` > ?))"
+					}
+					want += " ORDER BY `__vector_distance` ASC, `id` ASC LIMIT 3"
+
+					plan, err := PlanVectorSearchConnection(
+						&introspection.Schema{Tables: []introspection.Table{table}}, table, vectorCol, vectorConnectionTestField(), args, 100, 20)
+					if err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+					if plan.Root.SQL != want {
+						t.Errorf("SQL =\n%s\nwant\n%s", plan.Root.SQL, want)
+					}
+					if !reflect.DeepEqual(plan.Root.Args, wantArgs) {
+						t.Errorf("args = %#v, want %#v", plan.Root.Args, wantArgs)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestIsZeroVector(t *testing.T) {
+	for _, tc := range []struct {
+		vector []float64
+		want   bool
+	}{
+		{[]float64{0, 0}, true},
+		{[]float64{math.Copysign(0, -1), 1e-46}, true},
+		{[]float64{0, 1e-45}, false}, // the smallest 32-bit float is about 1.4e-45
+		{[]float64{0, -1}, false},
+		{nil, false},
+	} {
+		if got := isZeroVector(tc.vector); got != tc.want {
+			t.Errorf("isZeroVector(%v) = %v, want %v", tc.vector, got, tc.want)
+		}
 	}
 }

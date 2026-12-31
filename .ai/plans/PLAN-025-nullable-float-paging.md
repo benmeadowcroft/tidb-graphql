@@ -53,7 +53,7 @@ There are two causes:
 **3. A `FLOAT` value is rounded to 32 bits** when it is read from an ID or cursor, and when a create looks up its new row. `DOUBLE` doesn't change.
 
 - **IDs and creates refuse** a key value `v` unless it is 0 or `1e-15 < |v| < 1e15`. This is checked before rounding. TiDB often sends other `FLOAT` values with only 6 digits, so two rows can have the same `id`. Trials without this check could delete the wrong row, or attach nested rows to the wrong parent. With a few values, today's code does both.
-  - In a create, the check covers the key of the new row and of each nested row, before that row is written. It also covers a `FLOAT` copied from a parent row into a foreign key, which can refer to a unique column that isn't the parent's key. If one is refused, nothing is saved.
+  - In a create, the check covers the key of the new row and of each nested row, before that row is written. It also covers a `FLOAT` copied from a parent row into a foreign key, which can refer to a unique column that isn't the parent's key. If one is refused, nothing is saved. A foreign key that the request gives as a plain value isn't checked, because it is stored as given.
 - **Cursors round every value,** because a cursor only says where the next page starts.
 - **Creates don't round** if the column has declared decimals, such as `FLOAT(9,2)`. TiDB rounds to the decimals first. In a trial without this rule, creating `100000.004` returned the existing row `100000.01`.
 
@@ -73,6 +73,7 @@ An ID is written with the shortest text for 32 bits, such as `0.12345679`, so it
 - A row whose `FLOAT` key is outside that range is still listed, but can't be created through the API, or found or changed by its `id`.
 - Paging by a `FLOAT` outside that range works if the value has at most 6 digits. With more, a page can still repeat or skip rows, as today, and starting again doesn't help.
 - Creating a row with a `FLOAT(M,D)` key fails unless the value is exact in 32 bits, as today. Such keys do work in IDs, cursors, updates and deletes.
+- The check doesn't see a key that is left out of a nested row and filled in by the database default. If that default is outside the range, the row is saved with an `id` that is refused. No other row is affected.
 - Whether a column is nullable comes from the schema snapshot. After an `ALTER TABLE`, descending pages can miss nulls until the next refresh.
 
 The PR title is `fix:`, for release 0.14.1, if Ben agrees with that above.
@@ -137,6 +138,7 @@ A throwaway version of this design, outside the repository, was run on both vers
   - P1, for Ben: refusing IDs that work today is a breaking change, and creates are extra scope. Both are stated now.
   - P2, fixed: which errors clients get, and that paging by some values stays inexact.
 - 2026-12-31, Codex, read-only, review of the changes, commit `3887756`, file SHA-256 `edf3fad5…`, base `0c7cfd8`: changes required. It finds the two decisions for Ben stated fairly. One P1, fixed: the key of a nested row wasn't checked. The check is now where input is collected, for new and nested rows, and where a value is copied from a parent row.
+- 2026-12-31, Codex, read-only, review of the changes, commit `7cd63f6`, file SHA-256 `5c756032…`, base `0c7cfd8`: changes required. One P1: a nested row can leave out a key whose database default is outside the range. It suggested refusing such rows, or stating the limit. The limit is stated, because refusing would also hit safe defaults, and such a row can't be mistaken for another by its `id`. It also asked to say that plain foreign key values aren't checked, which is done. Both are text only, so there was no further review.
 
 ## Outcome
 

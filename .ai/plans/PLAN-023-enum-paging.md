@@ -1,6 +1,6 @@
 # PLAN-023: Paging by ENUM columns, and numeric ENUM labels
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: High (public GraphQL API: values, IDs and paging. Data integrity: which row a mutation changes)
 Last updated: 2026-12-31 (UTC)
@@ -106,5 +106,20 @@ cover the full integration suite. The TiFlash results come from the same SQL sen
 - 2026-12-31, Codex, read-only, review of the changes, commit `9475d31`, file SHA-256 `1373e524…`, base `7da430b`: ready. The earlier findings are dealt with, and it accepts the remaining risk on TiDB Cloud. Ben still has to accept that old IDs and cursors stay wrong for the affected labels. One P2, fixed: what happens to a label that ends in a backslash was described wrongly.
 - 2026-12-31, Ben approved the plan in the Claude Code session, commit `99a1488`, file SHA-256 `defa5d89…`: "I approve plan-023 with the two risks." The risks are that old IDs and cursors stay wrong for the affected labels, and that TiDB Cloud is untested.
 - 2026-12-31, Codex, read-only, code review of `7da430b...3bb5fc3`: changes required. One P1, fixed: for `ENUM('a\b','ab','c')`, paging that is right today could repeat a row, because both labels are read as `ab`. It suggested comparing text when a label is there twice. With two labels such as `x\\y` and `x\y` that isn't enough, so all columns with a backslash in the definition compare text, as today.
+- 2026-12-31, Codex, read-only, code review of the change since, `3bb5fc3...8c1cd89`: ready, with no findings.
 
 ## Outcome
+
+Implemented and code reviewed on 2026-12-31. GitHub Releases shows which version includes it.
+
+One thing differs from the approved plan, because of the code review: a column whose definition contains a backslash still pages by text, as before, also for its other labels.
+
+Passed locally, on an Apple silicon Mac:
+
+- The new tests failed before the change where the table above says it was wrong, on v8.5.5 and v8.5.8. The alphabetical and backslash cases passed before it and still do. All pass on both versions after it.
+- 10 deliberate mistakes, one at a time, each made at least one test fail. This was before the code review's fix. The tests added with that fix fail without it.
+- `just fmt tidy vet lint test-race`.
+- `just test-integration-local-full`, with TiKV and PD, on `8c1cd89`: all 164 passed and none were skipped.
+- By hand on `740e9a1`, before the code review's fix, which doesn't affect the columns used: the index measurement above, and values, paging and lookups with numeric labels through the server on v8.5.8 with TiFlash. That vector search ran on TiFlash, but without the vector index.
+
+Follow-up: paging by `SET`, `FLOAT` and nullable columns is still wrong, and labels with a backslash are still read wrongly.

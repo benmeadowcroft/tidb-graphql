@@ -170,6 +170,8 @@ func TestCoerceToString(t *testing.T) {
 		{float64(3.14), "3.14"},
 		{true, "true"},
 		{time.Date(2024, 1, 15, 10, 30, 0, 0, time.UTC), "2024-01-15T10:30:00Z"},
+		{time.Date(2024, 1, 15, 10, 30, 0, 120000, time.UTC), "2024-01-15T10:30:00.00012Z"},
+		{[]byte{0xff, 0}, "/wA="},
 	}
 
 	for _, tt := range tests {

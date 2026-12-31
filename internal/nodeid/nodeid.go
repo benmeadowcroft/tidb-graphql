@@ -21,6 +21,8 @@ const (
 	dateLayout = "2006-01-02"
 )
 
+const uuidBytes = 16
+
 // Encode marshals the type name and primary key values into a base64-encoded JSON array.
 func Encode(typeName string, pkValues ...interface{}) string {
 	payload := make([]interface{}, 0, len(pkValues)+1)
@@ -43,6 +45,10 @@ func EncodeValue(col introspection.Column, value interface{}) interface{} {
 		case int64(1):
 			return true
 		}
+	}
+	// A UUID that is stored as text keeps its spelling, which may not be the one that the UUID scalar shows.
+	if text, ok := value.([]byte); ok && introspection.EffectiveGraphQLType(col) == sqltype.TypeUUID && !uuidutil.IsBinaryStorageType(col.DataType) {
+		return string(text)
 	}
 	// The driver returns an unsigned integer too large for int64 as text, so a value parsed from an ID has to go back to that form.
 	if v, ok := value.(uint64); ok && v > math.MaxInt64 && !introspection.IsBit(col) {
@@ -91,7 +97,7 @@ func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error
 	}
 
 	switch effectiveType {
-	case sqltype.TypeInt, sqltype.TypeBigInt:
+	case sqltype.TypeInt, sqltype.TypeBigInt, sqltype.TypeYear:
 		// Node IDs may decode numeric JSON values as json.Number/float64/uint64.
 		// Keep explicit range checks here so PK coercion cannot overflow when
 		// converting to int64.
@@ -248,23 +254,7 @@ func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error
 			return nil, fmt.Errorf("invalid bytes value for %s", col.Name)
 		}
 	case sqltype.TypeUUID:
-		var rawStr string
-		switch v := raw.(type) {
-		case string:
-			rawStr = v
-		case []byte:
-			rawStr = string(v)
-		default:
-			return nil, fmt.Errorf("invalid UUID value for %s", col.Name)
-		}
-		parsed, canonical, err := uuidutil.ParseString(rawStr)
-		if err != nil {
-			return nil, fmt.Errorf("invalid UUID value for %s", col.Name)
-		}
-		if uuidutil.IsBinaryStorageType(col.DataType) {
-			return uuidutil.ToBytes(parsed), nil
-		}
-		return canonical, nil
+		return parseUUIDKey(col, raw)
 	default:
 		switch v := raw.(type) {
 		case string:
@@ -275,4 +265,41 @@ func ParsePKValue(col introspection.Column, raw interface{}) (interface{}, error
 			return nil, fmt.Errorf("invalid value for %s", col.Name)
 		}
 	}
+}
+
+// parseUUIDKey returns the stored form of a UUID key. Text keeps the spelling that it was given, because that is how the row is stored.
+func parseUUIDKey(col introspection.Column, raw interface{}) (interface{}, error) {
+	invalid := fmt.Errorf("invalid UUID value for %s", col.Name)
+	binary := uuidutil.IsBinaryStorageType(col.DataType)
+
+	var text string
+	switch v := raw.(type) {
+	case string:
+		text = v
+	case []byte:
+		if binary {
+			if len(v) != uuidBytes {
+				return nil, invalid
+			}
+			return v, nil
+		}
+		text = string(v)
+	default:
+		return nil, invalid
+	}
+
+	if binary {
+		// IDs and cursors hold these bytes as base64. That has 24 characters, and the text of a UUID has at least 32.
+		if decoded, err := base64.StdEncoding.DecodeString(text); err == nil && len(decoded) == uuidBytes {
+			return decoded, nil
+		}
+	}
+	parsed, _, err := uuidutil.ParseString(text)
+	if err != nil {
+		return nil, invalid
+	}
+	if binary {
+		return uuidutil.ToBytes(parsed), nil
+	}
+	return text, nil
 }

@@ -80,10 +80,15 @@ conflict with the Node `id` field.
 Global IDs are base64-encoded JSON arrays of the form `["TypeName", pk1, pk2, ...]`.
 A `tinyint(1)` key shown as `Boolean` is written as `false` for 0, `true` for 1, and its number for any other value.
 A `bit` key is written as its number.
+A binary key is written as base64, also when it is mapped to `UUID`. A `UUID` key that is stored as text is written exactly as it is stored, so an ID that you build yourself needs the same case and hyphens.
 
 In v0.14.0 and earlier, every `tinyint(1)` key shown as `Boolean`, other than 0, was written as `true`, and `bit` keys were written in a form that couldn't be read back correctly:
 - An old ID or cursor that says `true` for another `tinyint(1)` value now means the row with 1. Fetch the row again to get its own ID.
 - Old IDs and cursors with a `bit` value are refused. Fetch the rows again, and restart paging from the first page.
+
+IDs with a `UUID` or `year` key didn't work in v0.14.0 and earlier, and cursors lost binary values and fractions of a second:
+- An old ID with a `UUID` key that is stored as text is still refused. Fetch the row again.
+- After the upgrade, restart paging from the first page if you order by a binary column or a time with a fraction. An old cursor can be refused, or continue from the wrong row.
 
 ## Relationships
 
@@ -216,6 +221,7 @@ SQL types are mapped to GraphQL scalars:
 - `char`, `text` -> `String`
 
 UUID mapping is explicit via config (`type_mappings.uuid_columns`): matched SQL columns are exposed as `UUID` (canonical lowercase hyphenated form). For binary storage, canonical RFC byte order (`UUID_TO_BIN(x,0)`) is assumed.
+Filters, inputs and unique selectors accept other spellings and change them to that form. So if a text column holds a `UUID` in uppercase or without hyphens, they may not find it. Its `id` does.
 
 Tinyint mapping is configurable via `type_mappings.tinyint1_boolean_columns` and `type_mappings.tinyint1_int_columns`.
 When both patterns match the same column, `tinyint1_int_columns` takes precedence.

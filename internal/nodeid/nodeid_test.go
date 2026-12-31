@@ -191,7 +191,7 @@ func TestParsePKValue_UUIDText(t *testing.T) {
 
 	value, err := ParsePKValue(col, "550E8400-E29B-41D4-A716-446655440000")
 	require.NoError(t, err)
-	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", value)
+	assert.Equal(t, "550E8400-E29B-41D4-A716-446655440000", value)
 }
 
 func TestParsePKValue_UUIDBinary(t *testing.T) {
@@ -239,4 +239,48 @@ func TestEncodeDecodeRoundTrip_UUIDPK(t *testing.T) {
 	require.NoError(t, err)
 	require.IsType(t, []byte{}, parsedBinary)
 	assert.Len(t, parsedBinary.([]byte), 16)
+}
+
+func TestUUIDKeyRoundTrip(t *testing.T) {
+	uuidColumn := func(dataType, columnType string) introspection.Column {
+		return introspection.Column{Name: "id", DataType: dataType, ColumnType: columnType, OverrideType: sqltype.TypeUUID, HasOverrideType: true}
+	}
+	binary, text := uuidColumn("binary", "binary(16)"), uuidColumn("varchar", "varchar(40)")
+	raw := []byte("\x12\x34\x56\x78\x12\x34\x42\x34\x82\x34\x00\x00\x00\x00\x00\x01")
+	for _, tc := range []struct {
+		col    introspection.Column
+		stored []byte
+		id     string
+		parsed any
+	}{
+		{binary, raw, `["T","EjRWeBI0QjSCNAAAAAAAAQ=="]`, raw},
+		{text, []byte("12345678-1234-4234-8234-000000000001"), `["T","12345678-1234-4234-8234-000000000001"]`, "12345678-1234-4234-8234-000000000001"},
+		{text, []byte("AB345678123442348234000000000001"), `["T","AB345678123442348234000000000001"]`, "AB345678123442348234000000000001"},
+	} {
+		id := Encode("T", EncodeValue(tc.col, tc.stored))
+		assert.Equal(t, base64.StdEncoding.EncodeToString([]byte(tc.id)), id)
+		_, values, err := Decode(id)
+		require.NoError(t, err)
+		for _, value := range []any{values[0], tc.stored} {
+			parsed, err := ParsePKValue(tc.col, value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.parsed, parsed)
+		}
+	}
+	for _, bad := range []any{"", "abc", "YWJj", raw[:15], base64.StdEncoding.EncodeToString(append(raw, 0)), json.Number("1")} {
+		for _, col := range []introspection.Column{binary, text} {
+			_, err := ParsePKValue(col, bad)
+			require.Error(t, err, "%s %#v", col.DataType, bad)
+		}
+	}
+	_, err := ParsePKValue(text, "EjRWeBI0QjSCNAAAAAAAAQ==")
+	require.Error(t, err)
+}
+
+func TestParsePKValue_Year(t *testing.T) {
+	for _, raw := range []any{json.Number("2024"), "2024"} {
+		value, err := ParsePKValue(introspection.Column{Name: "y", DataType: "year"}, raw)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2024), value)
+	}
 }

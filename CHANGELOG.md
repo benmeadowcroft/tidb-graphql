@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.1](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.14.0...v0.14.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* honour variable defaults in the asOf directive ([#90](https://github.com/benmeadowcroft/tidb-graphql/issues/90)) ([284120d](https://github.com/benmeadowcroft/tidb-graphql/commit/284120dc6e8bb030b80f2f4f398d1006e869de8f))
+* keep UUID, binary and time keys intact in IDs, cursors and writes ([#93](https://github.com/benmeadowcroft/tidb-graphql/issues/93)) ([7da430b](https://github.com/benmeadowcroft/tidb-graphql/commit/7da430bdad50718434857a208f633a686646dfed))
+* leave rows without a distance out of vector searches ([#95](https://github.com/benmeadowcroft/tidb-graphql/issues/95)) ([0c7cfd8](https://github.com/benmeadowcroft/tidb-graphql/commit/0c7cfd8a17a57b3bee254195db697db808dd28fc))
+* match related rows consistently in batched queries ([#88](https://github.com/benmeadowcroft/tidb-graphql/issues/88)) ([b441959](https://github.com/benmeadowcroft/tidb-graphql/commit/b441959c9cb02e044a8d7b3772ceeeded21b418f))
+* page by ENUM columns in order, and read numeric labels correctly ([#94](https://github.com/benmeadowcroft/tidb-graphql/issues/94)) ([2fb12e4](https://github.com/benmeadowcroft/tidb-graphql/commit/2fb12e43a629e27c190ab712d9306060de0558ec))
+* show failed requests as errors in traces ([#91](https://github.com/benmeadowcroft/tidb-graphql/issues/91)) ([5cd26ed](https://github.com/benmeadowcroft/tidb-graphql/commit/5cd26ed77a2ba228ad263b016175d622ff50178e))
+* use stored values for BIT and tinyint(1) keys ([#92](https://github.com/benmeadowcroft/tidb-graphql/issues/92)) ([44e2f4e](https://github.com/benmeadowcroft/tidb-graphql/commit/44e2f4ecfb9f0fcef3e5a5198b93082f7e82b959))
+
 ## [0.14.0](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.13.0...v0.14.0) (2026-12-30)
 
 

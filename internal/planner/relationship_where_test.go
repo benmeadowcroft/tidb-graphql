@@ -256,7 +256,7 @@ func TestWhereClauseWithSameTableNameInTwoDatabases(t *testing.T) {
 
 	// The index check uses the table of the foreign key, and not the first one with its name.
 	uses := introspection.Table{Name: "uses", Key: tablekey.TableKey{Database: "one", Table: "uses"}, Columns: []introspection.Column{{Name: "label", GraphQLFieldName: "label"}},
-		Indexes: []introspection.Index{{Name: "label", Columns: []string{"label"}}},
+		Indexes:       []introspection.Index{{Name: "label", Columns: []string{"label"}}},
 		Relationships: []introspection.Relationship{{IsManyToOne: true, LocalColumns: []string{"label"}, RemoteTable: "parts", RemoteTableKey: two.Key, RemoteColumns: []string{"label"}, GraphQLFieldName: "part"}}}
 	where, err = BuildWhereClauseWithSchema(schema, uses, map[string]interface{}{"part": map[string]interface{}{"is": map[string]interface{}{}}})
 	if err != nil {

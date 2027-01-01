@@ -74,10 +74,11 @@ Each key gives one warning when the schema is built, with the database, the tabl
 
 **What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. A connect through such a foreign key could fill in its required columns. They now have to be given, unless another connect can still fill them in. For a foreign key of several columns, that includes the ones of other types, such as an `INT`. All these columns can still be read, written, filtered, aggregated and sorted.
 
-A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters. There are two kinds of exceptions:
+A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters. There are three kinds of exceptions:
 
 - The two rare ones from PLAN-026 (its point 5), which can now also happen without filters: a key column `databaseId` that was hidden behind a relationship, and a namespace called `node` if no table has a key left. Old queries for them fail validation.
 - If two junction tables want the same field name, which one gets it can differ between builds. That exists today and stays.
+- Found in the code review: in a connect, two unique indexes of a table can want the same name. See the first code review below.
 
 **Cost,** measured earlier with the same page condition on v8.5.8 with TiKV, for pages of 25 from 50,000 rows of which 10,000 are null. When all columns go in the same direction, a page reads 26 index entries, before and after the change, also after a null. When they don't, such as `c DESC` with the key ascending, today's page reads the rest of the index: 20,000 entries in this case, and 30,000 with the 10,000 null rows that were missing.
 
@@ -94,7 +95,7 @@ A table can lose every way to reach it. If all tables do, the API only has the p
 
 **The release.** The PR title is `fix!:`, with a `BREAKING CHANGE:` note that says what goes away and what to do: give the table another primary key, such as an integer, and keep the number as an ordinary column. As for 0.14.0, `Release-As: 0.15.0` sets the version.
 
-**For Ben to decide:**
+**Decided by Ben on 2027-01-01,** both as suggested here:
 
 - Relationships through a `FLOAT` or `DOUBLE` foreign key work today for ordinary values, and an existing test covers 1.25 and 2.5. This plan removes them, because a foreign key is a use as a key, and close `FLOAT` values give wrong rows. For `DOUBLE`, no wrong relationship was found. The alternative is to keep them for reading only.
 - The two rare name exceptions above. Ben accepted them for PLAN-026. I suggest the same here: the old queries fail with an error, and reserving the names would make the key column and the namespace unreachable.
@@ -181,6 +182,19 @@ A throwaway version of this design, outside the repository, was run on top of 0.
   - P2, fixed: tests for nulls in many-to-many lists in the unit tests, the number of warnings with filters, and the exact error for a null. The commit message and docs say where `FLOAT` paging is limited.
   - P3, fixed: a comment, two sentences in the docs, and the approved commit in this list.
 
+- 2027-01-01, Codex, read-only, second code review, base `57e4a7d`, head `8fd9d9b`: ready, once Ben accepts the third name exception. It agrees that no request that works on 0.14.2 can change its meaning through it. Findings:
+  - P2, fixed: the comparison treated the filters for `Float` and `Decimal` as one, and the paging tests didn't check the size of a page. The lists of differences stayed the same.
+  - P3, fixed: a comment in the test.
+- 2027-01-01, Codex, read-only, review of the changes since, commit `06c2114`, with the last entries here and the PR text: ready, with the same condition. P2, fixed: the release note also says to restart paging. P3, fixed: the skipped tests are listed below.
+
 ## Outcome
 
-Not started.
+Implemented as planned. GitHub Releases shows which version includes it.
+
+- Integration tests on v8.5.5 and v8.5.8 without TiKV: 169 pass and 13 are skipped on each, because they need TiKV or a TiDB that nothing else uses. `just test-integration-local-full` on v8.5.5 with TiKV: all 182 pass. An earlier run of it, next to other test databases, hit the time limit after 150 tests had passed. Unit tests, lint and the race detector pass.
+- The schemas were compared with those that 0.14.2 itself makes: five types, four filter settings, both versions. The differences are the ones in `tests/integration/testdata/inexact_keys`. The same tables with `DECIMAL` keys have no differences.
+- The index measurement gave the same numbers as in Cost.
+- 22 deliberate mistakes were tried, one at a time. Two weren't always noticed. Two new unit tests catch them.
+- Not in the plan: a section for 0.15 in `docs/how-to/upgrade.md`, and the new comparison in `just update-schema-snapshot`.
+
+Not covered: TiDB Cloud wasn't tested, and TiFlash wasn't tested with this change.

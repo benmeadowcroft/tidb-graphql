@@ -63,16 +63,16 @@ There are three causes:
 `BuildSchema` calls it for each database right after the filters, before junction tables are classified and relationships are built. It doesn't have to run earlier: a key with a hidden column is already marked by the filters, and one that is hidden completely is already gone.
 
 - **Primary key:** nothing else to do. `PrimaryKeyColumns` returns nothing for a marked table. Its lookup, list and vector searches keep their names from other tables, and no other column gets the name `id`.
-- **Foreign key:** nothing else to do. Its relationships, also through a junction table, are built, named and then dropped. So no other relationship takes over a name, and junction tables stay what they are.
+- **Foreign key:** nothing else to do. One such column marks the whole foreign key. Without a constraint name, each column counts as its own foreign key, as it does today. Its relationships, also through a junction table, are built, named and then dropped. So no other relationship takes over a name, and junction tables stay what they are.
 - **Unique index:** `Index` gets the mark too. The four places that offer or read lookups and connects skip a marked index. It still counts as an index for `orderBy` and filters, and for recognizing junction tables. Nothing else takes the name of a lookup that goes: only vector searches look for a free name, and theirs never contains `_by_`.
 
-Each key gives one warning when the schema is built, with the database, the table and the key, as in PLAN-026. A key that the filters already marked gives no second one.
+Each key gives one warning when the schema is built, with the database, the table and the key, as in PLAN-026. A key that the filters already marked gives no second one. A unique index with a hidden column gives none, because the filters already leave it out.
 
 **What a table with such a primary key loses:** its root list and aggregates, `id`, `node`, lookups by key, vector search, and create, update and delete. Lists of its rows on other tables go too, so do many-to-many lists to and from it, and so does connecting to it by `id`.
 
 **What it keeps:** its columns with their names, and lookups by, connecting through, and single-row relationships through its other unique columns. Its rows can still be added as nested rows in a create on a parent table, where that is possible today. That needs no `id`. A column called `id` that isn't part of the key isn't offered, as today, because the node ID has that name.
 
-**What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. Where a connect could fill in a required column of that type, the column itself has to be given now. The columns can still be read, written, filtered, aggregated and sorted.
+**What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. A connect through such a foreign key could fill in its required columns. They now have to be given, unless another connect can still fill them in. For a foreign key of several columns, that includes the ones of other types, such as an `INT`. All these columns can still be read, written, filtered, aggregated and sorted.
 
 A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters. There are two kinds of exceptions:
 
@@ -128,13 +128,13 @@ A table can lose every way to reach it. If all tables do, the API only has the p
   - Each row once and in the order of the same SQL without paging, for each supported type except `SET`, nullable, with more nulls than a page holds. Ascending and descending, forward and backward, in pages of 1, 2 and 3. `FLOAT` with 1e20 and 1e-20, and `FLOAT` and `DOUBLE` with 0 and -0.
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
   - Fixed cursors from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
-  - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes and foreign keys (two to one table, and in junction tables with two and three foreign keys). The new schema is compared with a recorded one from today. It may only lose types and fields, or make a column required as described above. The same with part of these keys hidden by a filter, with whole keys hidden, and with writes to some tables and columns denied. A key that is hidden completely loses nothing more.
+  - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes and foreign keys (two to one table, and in junction tables with two and three foreign keys). The new schema is compared with a recorded one from today. It may only lose types and fields, or make a column required as described above, which a foreign key of an `INT` and such a column also covers, with and without another connect for the `INT`. The same with part of these keys hidden by a filter, with whole keys hidden, and with writes to some tables and columns denied. A key that is hidden completely loses nothing more.
   - Two relationships that want the same field name, one of them through such a key: the other keeps the name that it has today, and its data. Comparing schemas doesn't show a mix-up here, so the rows are checked. For a single-row, a one-to-many and a many-to-many relationship, and for a foreign key to another database.
   - A database in which every table has such a key still starts.
   - A marked table with another column called `id` doesn't offer it. The two rare name exceptions give a validation error for old queries.
   - In the database with all these keys: an old `id` gets an error, lookups and connects by another unique column work, nested rows can be added, and other tables can still write, filter and sort such columns.
-  - One warning per key, with its attributes, also if a filter hides part of the key.
-- **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back. Point 4 for each kind of key, with a `DECIMAL` key that doesn't change.
+  - One warning per key, with its attributes, also if a filter hides part of a primary or foreign key.
+- **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back. Point 4 for each kind of key, with a `DECIMAL` key that doesn't change, and with unnamed foreign keys next to each other.
 - **Index:** repeat the measurement above with the final code.
 - Deliberate mistakes, one at a time, in each rule of points 1 to 4 make a test fail.
 - Existing tests that change: `TestEnumWithoutLabel` expects today's wrong pages for nulls. `TestBatchKeyTypes` has a `float` and a `double` case that use such keys, which move to the new tests. Unit tests that call the changed functions directly are adapted, with the same expected SQL and values. No other test is edited.
@@ -145,6 +145,7 @@ A throwaway version of this design, outside the repository, was run on top of 0.
 - Paging was right for each type except `SET`, nullable, and for two nullable columns in all four kinds of list.
 - Compared with 0.14.2, the schemas for all five types only lost things, or made a column required, in four filter settings. This was checked by a script.
 - For competing names, the remaining single-row and one-to-many relationships kept their names and returned the same rows, also to another database. Many-to-many was only compared by schema.
+- A foreign key of an `INT` and a `FLOAT` or `DOUBLE`: the `INT` becomes required, and stays optional if another connect can fill it in.
 - The two rare name exceptions happen as described.
 - The existing suite was run completely on each version: 157 passed, 13 skipped, and only the two tests named above failed. The unit tests of the cursor and the page condition don't compile until they are adapted.
 
@@ -163,7 +164,12 @@ A throwaway version of this design, outside the repository, was run on top of 0.
 
 - 2026-12-31, Codex, read-only, review of the changes, commit `25b33d8`, file SHA-256 `4ee00ccd…`, base `acf9dba`: ready. It notes that the trial compared schemas but not rows for names that clash, which the planned tests do. One P2, fixed in the text only: the order of junction tables isn't fixed today, so their names aren't either.
 
-- 2027-01-01: PLAN-026 was released in 0.14.2, so this plan now reuses its mark. The branch was rebased, so the commits named above are no longer in it. This version needs a new review.
+- 2027-01-01: PLAN-026 was released in 0.14.2, so this plan now reuses its mark. The branch was rebased, so the commits named above are no longer in it.
+
+- 2027-01-01, Codex, read-only, review of the changes, commit `a585595`, file SHA-256 `681a3cf6…`, base `57e4a7d`: changes required. Marking after the filters is sound, and nothing uses the unmarked keys in between. Findings:
+  - P1, fixed: the plan only said that the `FLOAT` or `DOUBLE` column can become required, and not the other columns of such a foreign key. Confirmed in the trial.
+  - P2, fixed: the trial treated all unnamed foreign keys of a table as one. The plan now says how they count, and a unit test covers it.
+  - The text on warnings left out unique indexes that a filter removes. Fixed.
 
 ## Outcome
 

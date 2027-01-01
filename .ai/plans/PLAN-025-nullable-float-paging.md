@@ -1,6 +1,6 @@
 # PLAN-025: Page by nullable and `FLOAT` columns, and stop using `FLOAT` and `DOUBLE` as keys
 
-Status: Approved
+Status: Complete
 Owner: Claude
 Risk: High (public GraphQL API: which fields a table gets, cursors, and which rows a page returns; the SQL condition for a page)
 Last updated: 2027-01-01 (UTC)
@@ -177,7 +177,7 @@ A throwaway version of this design, outside the repository, was run on top of 0.
 - 2027-01-01, Ben approved the plan with both suggestions under "For Ben to decide", in the Claude Code session, at commit `48d2509`: relationships through `FLOAT` and `DOUBLE` foreign keys go, and the two rare name exceptions are accepted.
 
 - 2027-01-01, Codex, read-only, code review, base `57e4a7d`, head `6c6c2de` (now `fa662a6`, with the same files): changes required. The page condition, cursors and marks are right, and no path uses a marked key. Findings:
-  - P1, for Ben: a third name exception. Two unique indexes can want the same name in a connect, such as `(tax, rate)` and `(tax_rate)` for `byTaxRate`. If the first is no longer used, the second gets the name. Run on 0.14.2: such a connect fails with the fields of either index, in both orders, because the schema has the fields of one index and the server reads those of the other. So no request that works today changes its meaning, and the connect now works. Reserving the name would only keep it broken. Tested in both orders.
+  - P1, accepted by Ben, see below: a third name exception. Two unique indexes can want the same name in a connect, such as `(tax, rate)` and `(tax_rate)` for `byTaxRate`. If the first is no longer used, the second gets the name. Run on 0.14.2: such a connect fails with the fields of either index, in both orders, because the schema has the fields of one index and the server reads those of the other. So no request that works today changes its meaning, and the connect now works. Reserving the name would only keep it broken. Tested in both orders.
   - P1, fixed: the schema comparison accepted any loss with part of the keys hidden or writes denied, and left out arguments. Each setting now has an exact list of differences, with arguments, in `tests/integration/testdata/inexact_keys`. The same lists were checked against the schemas that 0.14.2 itself makes.
   - P2, fixed: tests for nulls in many-to-many lists in the unit tests, the number of warnings with filters, and the exact error for a null. The commit message and docs say where `FLOAT` paging is limited.
   - P3, fixed: a comment, two sentences in the docs, and the approved commit in this list.
@@ -186,6 +186,8 @@ A throwaway version of this design, outside the repository, was run on top of 0.
   - P2, fixed: the comparison treated the filters for `Float` and `Decimal` as one, and the paging tests didn't check the size of a page. The lists of differences stayed the same.
   - P3, fixed: a comment in the test.
 - 2027-01-01, Codex, read-only, review of the changes since, commit `06c2114`, with the last entries here and the PR text: ready, with the same condition. P2, fixed: the release note also says to restart paging. P3, fixed: the skipped tests are listed below.
+
+- 2027-01-01, Ben accepted the third name exception in the Claude Code session, at commit `cf38db2`, and approved pushing the branch and opening the PR.
 
 ## Outcome
 

@@ -10,6 +10,7 @@ import (
 	"tidb-graphql/internal/setutil"
 	"tidb-graphql/internal/sqltype"
 	"tidb-graphql/internal/sqlutil"
+	"tidb-graphql/internal/tablekey"
 	"tidb-graphql/internal/uuidutil"
 
 	sq "github.com/Masterminds/squirrel"
@@ -106,7 +107,7 @@ func buildWhereClauseWithAliasAndSchema(schema *introspection.Schema, table intr
 		return nil, err
 	}
 	usedByTable := state.usedColumnsByTable()
-	rootUsed := usedByTable[table.Name]
+	rootUsed := usedByTable[table.MapKey()]
 
 	return &WhereClause{
 		Condition:          condition,
@@ -184,7 +185,7 @@ func buildWhereCondition(
 		default:
 			col := findColumnByGraphQLName(table, key)
 			if col != nil {
-				state.addUsedColumn(table.Name, col.Name)
+				state.addUsedColumn(table.MapKey(), col.Name)
 
 				filterMap, ok := value.(map[string]interface{})
 				if !ok {
@@ -362,12 +363,12 @@ func buildRelationshipSubquerySQL(
 		outerRefAlias = table.Name
 	}
 
-	resolveTable := func(tableName string) (introspection.Table, error) {
+	resolveTable := func(key tablekey.TableKey, tableName string) (introspection.Table, error) {
 		if state.schema == nil {
 			return introspection.Table{}, fmt.Errorf("relationship where filters require schema context")
 		}
 		for _, candidate := range state.schema.Tables {
-			if candidate.Name == tableName {
+			if candidate.Name == tableName && (key.IsZero() || candidate.Key.Matches(key)) {
 				return candidate, nil
 			}
 		}
@@ -415,7 +416,7 @@ func buildRelationshipSubquerySQL(
 
 	switch {
 	case rel.IsManyToOne:
-		remoteTable, err := resolveTable(rel.RemoteTable)
+		remoteTable, err := resolveTable(rel.RemoteTableKey, rel.RemoteTable)
 		if err != nil {
 			return "", nil, err
 		}
@@ -425,10 +426,10 @@ func buildRelationshipSubquerySQL(
 			return "", nil, err
 		}
 		for _, col := range remoteCols {
-			state.addUsedColumn(remoteTable.Name, col)
+			state.addUsedColumn(remoteTable.MapKey(), col)
 		}
 		for _, col := range localCols {
-			state.addUsedColumn(table.Name, col)
+			state.addUsedColumn(table.MapKey(), col)
 		}
 
 		builder := sq.Select("1").From(quotedFromTable(remoteTable, remoteAlias))
@@ -447,7 +448,7 @@ func buildRelationshipSubquerySQL(
 		return builder.PlaceholderFormat(sq.Question).ToSql()
 
 	case rel.IsOneToMany:
-		remoteTable, err := resolveTable(rel.RemoteTable)
+		remoteTable, err := resolveTable(rel.RemoteTableKey, rel.RemoteTable)
 		if err != nil {
 			return "", nil, err
 		}
@@ -457,10 +458,10 @@ func buildRelationshipSubquerySQL(
 			return "", nil, err
 		}
 		for _, col := range remoteCols {
-			state.addUsedColumn(remoteTable.Name, col)
+			state.addUsedColumn(remoteTable.MapKey(), col)
 		}
 		for _, col := range localCols {
-			state.addUsedColumn(table.Name, col)
+			state.addUsedColumn(table.MapKey(), col)
 		}
 
 		builder := sq.Select("1").From(quotedFromTable(remoteTable, remoteAlias))
@@ -479,7 +480,7 @@ func buildRelationshipSubquerySQL(
 		return builder.PlaceholderFormat(sq.Question).ToSql()
 
 	case rel.IsEdgeList:
-		junctionTable, err := resolveTable(rel.JunctionTable)
+		junctionTable, err := resolveTable(rel.JunctionTableKey, rel.JunctionTable)
 		if err != nil {
 			return "", nil, err
 		}
@@ -490,10 +491,10 @@ func buildRelationshipSubquerySQL(
 			return "", nil, err
 		}
 		for _, col := range junctionLocalCols {
-			state.addUsedColumn(junctionTable.Name, col)
+			state.addUsedColumn(junctionTable.MapKey(), col)
 		}
 		for _, col := range localCols {
-			state.addUsedColumn(table.Name, col)
+			state.addUsedColumn(table.MapKey(), col)
 		}
 
 		builder := sq.Select("1").From(quotedFromTable(junctionTable, junctionAlias))
@@ -512,11 +513,11 @@ func buildRelationshipSubquerySQL(
 		return builder.PlaceholderFormat(sq.Question).ToSql()
 
 	case rel.IsManyToMany:
-		remoteTable, err := resolveTable(rel.RemoteTable)
+		remoteTable, err := resolveTable(rel.RemoteTableKey, rel.RemoteTable)
 		if err != nil {
 			return "", nil, err
 		}
-		junctionTable, err := resolveTable(rel.JunctionTable)
+		junctionTable, err := resolveTable(rel.JunctionTableKey, rel.JunctionTable)
 		if err != nil {
 			return "", nil, err
 		}
@@ -530,16 +531,16 @@ func buildRelationshipSubquerySQL(
 			return "", nil, fmt.Errorf("many-to-many remote mapping width mismatch")
 		}
 		for _, col := range junctionLocalCols {
-			state.addUsedColumn(junctionTable.Name, col)
+			state.addUsedColumn(junctionTable.MapKey(), col)
 		}
 		for _, col := range junctionRemoteCols {
-			state.addUsedColumn(junctionTable.Name, col)
+			state.addUsedColumn(junctionTable.MapKey(), col)
 		}
 		for _, col := range remoteCols {
-			state.addUsedColumn(remoteTable.Name, col)
+			state.addUsedColumn(remoteTable.MapKey(), col)
 		}
 		for _, col := range localCols {
-			state.addUsedColumn(table.Name, col)
+			state.addUsedColumn(table.MapKey(), col)
 		}
 
 		junctionAlias := state.nextAlias(junctionTable.Name)
@@ -995,34 +996,34 @@ func ValidateWhereClauseIndexes(schema *introspection.Schema, rootTable introspe
 		return ValidateIndexedColumns(rootTable, whereClause.UsedColumns)
 	}
 
-	findTable := func(tableName string) (introspection.Table, bool) {
-		if rootTable.Name == tableName {
+	findTable := func(mapKey string) (introspection.Table, bool) {
+		if rootTable.MapKey() == mapKey {
 			return rootTable, true
 		}
 		if schema == nil {
 			return introspection.Table{}, false
 		}
 		for _, table := range schema.Tables {
-			if table.Name == tableName {
+			if table.MapKey() == mapKey {
 				return table, true
 			}
 		}
 		return introspection.Table{}, false
 	}
 
-	for tableName, cols := range whereClause.UsedColumnsByTable {
-		table, ok := findTable(tableName)
+	for mapKey, cols := range whereClause.UsedColumnsByTable {
+		table, ok := findTable(mapKey)
 		if !ok {
-			return fmt.Errorf("where clause references unknown table %s for indexed validation", tableName)
+			return fmt.Errorf("where clause references unknown table %s for indexed validation", mapKey)
 		}
 		if err := ValidateIndexedColumns(table, cols); err != nil {
 			indexed := indexedColumnSet(table)
 			if len(indexed) == 0 {
-				return fmt.Errorf("where clause for table %s must include at least one indexed column for performance (table has no indexes)", tableName)
+				return fmt.Errorf("where clause for table %s must include at least one indexed column for performance (table has no indexes)", table.Name)
 			}
 			return fmt.Errorf(
 				"where clause for table %s must include at least one indexed column for performance (indexed columns: %s)",
-				tableName,
+				table.Name,
 				strings.Join(indexed, ", "),
 			)
 		}

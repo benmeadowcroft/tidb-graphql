@@ -8,6 +8,7 @@ import (
 	"tidb-graphql/internal/naming"
 	"tidb-graphql/internal/schemanaming"
 	"tidb-graphql/internal/sqltype"
+	"tidb-graphql/internal/tablekey"
 
 	"github.com/graphql-go/graphql"
 )
@@ -476,29 +477,28 @@ func (r *Resolver) findTable(tableName string) (introspection.Table, error) {
 // findTableByKey finds a table by its fully-qualified TableKey.MapKey(). This
 // is the preferred lookup in multi-database mode where bare table names may
 // collide across databases.
-func (r *Resolver) findTableByKey(mapKey string) (introspection.Table, error) {
-	if r.tableIndex != nil {
-		if t, ok := r.tableIndex[mapKey]; ok {
-			return *t, nil
+func (r *Resolver) findTableByKey(key tablekey.TableKey) (introspection.Table, error) {
+	if t, ok := r.tableIndex[key.MapKey()]; ok {
+		return *t, nil
+	}
+	for _, table := range r.dbSchema.Tables {
+		if table.Key.Matches(key) {
+			return table, nil
 		}
 	}
-	return introspection.Table{}, fmt.Errorf("table not found: %s", mapKey)
+	return introspection.Table{}, fmt.Errorf("table not found: %s", key.MapKey())
 }
 
 func (r *Resolver) findRelationshipRemoteTable(rel introspection.Relationship) (introspection.Table, error) {
 	if !rel.RemoteTableKey.IsZero() {
-		if table, err := r.findTableByKey(rel.RemoteTableKey.MapKey()); err == nil {
-			return table, nil
-		}
+		return r.findTableByKey(rel.RemoteTableKey)
 	}
 	return r.findTable(rel.RemoteTable)
 }
 
 func (r *Resolver) findRelationshipJunctionTable(rel introspection.Relationship) (introspection.Table, error) {
 	if !rel.JunctionTableKey.IsZero() {
-		if table, err := r.findTableByKey(rel.JunctionTableKey.MapKey()); err == nil {
-			return table, nil
-		}
+		return r.findTableByKey(rel.JunctionTableKey)
 	}
 	return r.findTable(rel.JunctionTable)
 }

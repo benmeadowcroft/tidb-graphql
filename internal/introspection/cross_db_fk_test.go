@@ -1,7 +1,15 @@
 package introspection
 
 import (
+	"context"
 	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tidb-graphql/internal/naming"
+	"tidb-graphql/internal/tablekey"
 )
 
 func TestExtractCrossDBForeignKeysFromCreateSQL(t *testing.T) {
@@ -101,5 +109,49 @@ func TestExtractCrossDBForeignKeysFromCreateSQL_CompositeCrossDBFK(t *testing.T)
 	}
 	if fks[0].OrdinalPosition != 1 || fks[1].OrdinalPosition != 2 {
 		t.Errorf("unexpected ordinal positions: %d, %d", fks[0].OrdinalPosition, fks[1].OrdinalPosition)
+	}
+}
+
+// TestSupplementCrossDBForeignKeys checks that a key with several columns is added as a whole, and only if it isn't listed already.
+func TestSupplementCrossDBForeignKeys(t *testing.T) {
+	const createSQL = "CREATE TABLE `kids` (\n" +
+		"  `id` int NOT NULL,\n" +
+		"  CONSTRAINT `kids_1` FOREIGN KEY (`org_id`,`code`) REFERENCES `store`.`parts` (`org`,`part_code`),\n" +
+		"  CONSTRAINT `kids_2` FOREIGN KEY (`tag_id`) REFERENCES `store`.`tags` (`id`)\n" +
+		")"
+	whole := []ForeignKey{
+		{ColumnName: "org_id", ReferencedDatabase: "store", ReferencedTable: "parts", ReferencedColumn: "org", ConstraintName: "kids_1", OrdinalPosition: 1},
+		{ColumnName: "code", ReferencedDatabase: "store", ReferencedTable: "parts", ReferencedColumn: "part_code", ConstraintName: "kids_1", OrdinalPosition: 2},
+	}
+	tag := ForeignKey{ColumnName: "tag_id", ReferencedDatabase: "store", ReferencedTable: "tags", ReferencedColumn: "id", ConstraintName: "kids_2", OrdinalPosition: 1}
+
+	for _, tc := range []struct {
+		name           string
+		existing, want []ForeignKey
+	}{
+		{"nothing listed", nil, append(append([]ForeignKey(nil), whole...), tag)},
+		{"key with several columns listed", whole, append(append([]ForeignKey(nil), whole...), tag)},
+		{"other key listed", []ForeignKey{tag}, append([]ForeignKey{tag}, whole...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			mock.ExpectQuery("SHOW CREATE TABLE").WillReturnRows(sqlmock.NewRows([]string{"Table", "Create Table"}).AddRow("kids", createSQL))
+			got := supplementCrossDBForeignKeys(context.Background(), db, "other", "kids", tc.existing)
+			assert.Equal(t, tc.want, got)
+
+			kids := Table{Key: tablekey.TableKey{Database: "other", Table: "kids"}, Name: "kids", ForeignKeys: got}
+			parts := Table{Key: tablekey.TableKey{Database: "store", Table: "parts"}, Name: "parts"}
+			tags := Table{Key: tablekey.TableKey{Database: "store", Table: "tags"}, Name: "tags"}
+			schema := &Schema{Tables: []Table{kids, parts, tags}}
+			require.NoError(t, RebuildRelationships(t.Context(), schema))
+			require.NoError(t, ResolveCrossDatabaseRelationships(schema, naming.Default()))
+			require.Len(t, schema.Tables[0].Relationships, 2)
+			assert.Equal(t, []string{"org_id", "code"}, schema.Tables[0].Relationships[0].LocalColumns)
+			assert.Equal(t, []string{"org", "part_code"}, schema.Tables[0].Relationships[0].RemoteColumns)
+			assert.Empty(t, schema.Tables[1].Relationships, "to-many relationships don't support several columns")
+			assert.Len(t, schema.Tables[2].Relationships, 1)
+		})
 	}
 }

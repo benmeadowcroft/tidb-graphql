@@ -137,6 +137,12 @@ Many-to-one fields remain nullable even when the FK column is NOT NULL, because 
 Relationship fields are generated for one-to-many, many-to-many, and edge-list relationships when the related table has a primary key. They accept `first`, `after`, `last`, `before`, `orderBy`, `orderByPolicy`, and `where` (target table for many-to-many, junction table for edge-list).
 For tables without primary keys, these to-many connection fields are not generated.
 
+Every relationship uses the table and columns that its foreign key names, in that order. They don't have to be the primary key.
+If several rows have the value that a link refers to, the link belongs to all of them.
+If the table isn't in the schema, the relationship is left out.
+
+Connects and nested creates need a value for every column of the foreign key. If the connected row, or the new row that the others refer to, has null in one of them, the mutation returns an `InputValidationError` and saves nothing.
+
 Composite-key behavior:
 - Many-to-many and edge-list relationship planning supports composite PK/FK mappings (multi-column joins and filters).
 - Composite one-to-many reverse relationship generation is currently skipped.
@@ -329,6 +335,8 @@ Restrictions apply to cross-database mutations:
 | Many-to-many connect | Yes | ❌ Blocked |
 
 Blocked operations are silently omitted from the generated input types; no runtime error is produced.
+
+Many-to-many relationships don't span databases either. If a junction table refers to a table in another database, its many-to-many fields are left out on both sides. If it has columns of its own, only the field on the other database's table is left out. The server logs a warning.
 
 ### Single-database with namespace
 

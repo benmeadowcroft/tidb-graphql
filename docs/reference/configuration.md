@@ -60,7 +60,7 @@ When `databases` is set:
 - The database connection (host, port, user, DSN) is shared across all listed databases.
 - All table references in generated SQL use fully-qualified names (`schema`.`table`), so no `USE` statement is issued per query.
 - Schema refresh fingerprinting covers all configured databases.
-- Cross-database foreign key relationships are exposed as read-only many-to-one fields; nested create and many-to-many operations across databases are blocked.
+- Foreign keys to another configured database get relationship fields, but no nested creates or many-to-many relationships. See [cross-database relationships](graphql-schema.md#cross-database-relationships).
 
 Validation rules for `databases`:
 - Every entry must have a non-empty `name`.

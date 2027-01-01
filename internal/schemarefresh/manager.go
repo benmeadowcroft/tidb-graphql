@@ -725,6 +725,7 @@ func (m *Manager) computeTiDBStructuralFingerprint(ctx context.Context, queryer 
 					TABLE_NAME,
 					CONSTRAINT_NAME,
 					COLUMN_NAME,
+					COALESCE(REFERENCED_TABLE_SCHEMA, ''),
 					COALESCE(REFERENCED_TABLE_NAME, ''),
 					COALESCE(REFERENCED_COLUMN_NAME, ''),
 					CAST(ORDINAL_POSITION AS CHAR),

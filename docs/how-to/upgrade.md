@@ -14,7 +14,9 @@ Primary keys, unique indexes and foreign keys with a `FLOAT` or `DOUBLE` column 
 
 The server logs a warning for each key that it no longer uses. See [keys with a `FLOAT` or `DOUBLE`](../reference/graphql-schema.md#keys-with-a-float-or-double).
 
-Clients can notice two other changes:
+Relationships now always use the table and columns that their foreign key names. Most schemas stay the same. Compare the schema before and after the upgrade if you have foreign keys to another database, or a database name with another case in the configuration than in TiDB. Fields can be left out, or get the type of the table that the foreign key names. Columns in create inputs can become required or optional. See [relationships](../reference/graphql-schema.md#relationships).
+
+Clients can notice other changes:
 
 - Lists in descending order of a column that can be null now have the rows with null too, at the end.
 - Restart paging from the first page if you order by a column that can be null, or by a `FLOAT`. An old cursor can be refused, or continue from the wrong row.

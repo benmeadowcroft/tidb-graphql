@@ -1666,6 +1666,17 @@ func (r *Resolver) resolveConnectField(
 		if err != nil {
 			return nil, err
 		}
+		if slices.ContainsFunc(remoteCols, func(col string) bool { _, ok := pkValues[col]; return !ok }) {
+			// The foreign key refers to another column than the primary key, so its value comes from the row.
+			row, err := r.selectRowByPK(ctx, remoteTable, pkCols, pkValues, tx)
+			if err != nil {
+				return nil, err
+			}
+			if row == nil {
+				return nil, newMutationError("connected "+introspection.GraphQLTypeName(remoteTable)+" not found", "invalid_input", 0)
+			}
+			return r.mapRemoteToLocalFK(row, localCols, remoteCols, remoteTable)
+		}
 		// decodeNodeIDToPKValues keys by DB column name; re-key by GraphQL field name
 		// so mapRemoteToLocalFK's primary lookup (which uses GraphQL field names, matching
 		// scanned rows) always succeeds without relying on the raw-column-name fallback.
@@ -1767,6 +1778,9 @@ func (r *Resolver) mapRemoteToLocalFK(
 		if !ok {
 			return nil, fmt.Errorf("resolved connect row missing column %s", remoteColName)
 		}
+		if val == nil {
+			return nil, noKeyValueError("connected", remoteTable, gqlName)
+		}
 		result[localCols[i]] = val
 	}
 	return result, nil
@@ -1783,6 +1797,11 @@ func validateScalarVsConnectXOR(scalars map[string]interface{}, table introspect
 		}
 	}
 	return nil
+}
+
+// noKeyValueError means that a row can't be linked, because a column that the foreign key refers to is null.
+func noKeyValueError(row string, table introspection.Table, field string) error {
+	return newMutationError(row+" "+introspection.GraphQLTypeName(table)+" has no value for "+field, "invalid_input", 0)
 }
 
 // executeNestedCreate inserts all child rows for a one-to-many or edge-list relationship
@@ -1841,6 +1860,9 @@ func (r *Resolver) executeNestedCreate(
 		parentValue, ok := parentRow[parentField]
 		if !ok {
 			return fmt.Errorf("missing parent value for column %s while building nested create", parentCol)
+		}
+		if parentValue == nil && len(childRows) > 0 {
+			return noKeyValueError("created", parentTable, parentField)
 		}
 		fkInjectionCols[i] = rel.RemoteColumns[i]
 		if fkInjectionVals[i], err = storedKeyForColumn(remoteTable, rel.RemoteColumns[i], parentValue); err != nil {
@@ -1927,6 +1949,9 @@ func (r *Resolver) executeM2MConnect(
 		parentValue, ok := parentRow[parentField]
 		if !ok {
 			return fmt.Errorf("missing parent value for column %s while building many-to-many connect", parentCol)
+		}
+		if parentValue == nil && len(connectRows) > 0 {
+			return noKeyValueError("created", parentTable, parentField)
 		}
 		if parentFKValues[i], err = storedKeyForColumn(junctionTable, rel.JunctionLocalFKColumns[i], parentValue); err != nil {
 			return err

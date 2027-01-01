@@ -206,6 +206,28 @@ func TestFindRelationshipRemoteTable_PrefersQualifiedKey(t *testing.T) {
 	assert.Equal(t, "shop", relatedTable.Key.Database)
 }
 
+func TestFindRelationshipTable_NeverByNameAlone(t *testing.T) {
+	schema := &introspection.Schema{Tables: []introspection.Table{
+		{Name: "users", Key: tablekey.TableKey{Database: "shop", Table: "users"}},
+		{Name: "users", Key: tablekey.TableKey{Database: "auth", Table: "users"}},
+	}}
+	r := NewResolver(nil, schema, 0, schemafilter.Config{}, naming.DefaultConfig())
+	for database, want := range map[string]string{"AUTH": "auth", "Shop": "shop", "other": ""} {
+		key := tablekey.TableKey{Database: database, Table: "users"}
+		remote, err := r.findRelationshipRemoteTable(introspection.Relationship{RemoteTable: "users", RemoteTableKey: key})
+		junction, junctionErr := r.findRelationshipJunctionTable(introspection.Relationship{JunctionTable: "users", JunctionTableKey: key})
+		if want == "" {
+			require.Error(t, err)
+			require.Error(t, junctionErr)
+			continue
+		}
+		require.NoError(t, err)
+		require.NoError(t, junctionErr)
+		assert.Equal(t, want, remote.Key.Database)
+		assert.Equal(t, want, junction.Key.Database)
+	}
+}
+
 func TestJunctionConfigForTable_UsesQualifiedKey(t *testing.T) {
 	schema := &introspection.Schema{
 		Junctions: introspection.JunctionMap{

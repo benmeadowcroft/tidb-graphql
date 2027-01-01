@@ -122,11 +122,12 @@ const (
 
 // JunctionFKInfo contains foreign key details for a junction relationship.
 type JunctionFKInfo struct {
-	ConstraintName    string   // FK constraint name
-	ColumnNames       []string // FK columns in junction table (ordered)
-	ReferencedTable   string   // Target table
-	ReferencedColumns []string // Target columns (ordered)
-	UnusableKey       bool     // See ForeignKey.UnusableKey
+	ConstraintName     string   // FK constraint name
+	ColumnNames        []string // FK columns in junction table (ordered)
+	ReferencedTable    string   // Target table
+	ReferencedDatabase string   // See ForeignKey.ReferencedDatabase
+	ReferencedColumns  []string // Target columns (ordered)
+	UnusableKey        bool     // See ForeignKey.UnusableKey
 }
 
 // JunctionConfig contains configuration for a single junction table.
@@ -624,7 +625,6 @@ func supplementCrossDBForeignKeys(ctx context.Context, db Queryer, databaseName,
 			"referenced_table", fk.ReferencedTable,
 		)
 		existing = append(existing, fk)
-		known[fk.ConstraintName] = struct{}{}
 	}
 	return existing
 }

@@ -108,3 +108,18 @@ func TestTableKey_FindTableByKey(t *testing.T) {
 		t.Errorf("expected nil for db3.users, got %+v", got)
 	}
 }
+
+func TestTableKey_Matches(t *testing.T) {
+	key := tablekey.TableKey{Database: "Shop", Table: "users"}
+	for other, want := range map[tablekey.TableKey]bool{
+		{Database: "Shop", Table: "users"}:  true,
+		{Database: "sHOP", Table: "users"}:  true,
+		{Database: "Shop", Table: "Users"}:  false,
+		{Database: "Other", Table: "users"}: false,
+		{Table: "users"}:                    false,
+	} {
+		if got := key.Matches(other); got != want {
+			t.Errorf("Matches(%v) = %v, want %v", other, got, want)
+		}
+	}
+}

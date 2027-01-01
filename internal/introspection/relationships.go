@@ -3,6 +3,7 @@ package introspection
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"tidb-graphql/internal/naming"
@@ -226,10 +227,12 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 		}
 		leftPKNames := columnNamesFromColumns(leftPKCols)
 		rightPKNames := columnNamesFromColumns(rightPKCols)
+		leftKeyCols := jc.LeftFK.EffectiveReferencedColumns()
+		rightKeyCols := jc.RightFK.EffectiveReferencedColumns()
 		leftJunctionCols := jc.LeftFK.EffectiveColumnNames()
 		rightJunctionCols := jc.RightFK.EffectiveColumnNames()
-		leftUnusable := leftTable.UnusableKey || jc.LeftFK.UnusableKey
-		rightUnusable := rightTable.UnusableKey || jc.RightFK.UnusableKey
+		leftUnusable := !junctionKeyUsable(ctx, junctionKey, jc.LeftFK, leftTable)
+		rightUnusable := !junctionKeyUsable(ctx, junctionKey, jc.RightFK, rightTable)
 
 		switch jc.Type {
 		case JunctionTypePure:
@@ -244,9 +247,9 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 			rightFieldName := namer.JunctionFieldName(jc.Table, leftTable.Name, rightTable.Name, leftTable.Name, false)
 			leftTable.Relationships = append(leftTable.Relationships, Relationship{
 				IsManyToMany:            true,
-				LocalColumns:            append([]string(nil), leftPKNames...),
+				LocalColumns:            append([]string(nil), leftKeyCols...),
 				RemoteTable:             rightTable.Name,
-				RemoteColumns:           append([]string(nil), rightPKNames...),
+				RemoteColumns:           append([]string(nil), rightKeyCols...),
 				RemoteTableKey:          rightTable.Key,
 				JunctionTable:           jc.Table,
 				JunctionTableKey:        junctionKey,
@@ -258,9 +261,9 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 			// Add M2M from right to left
 			rightTable.Relationships = append(rightTable.Relationships, Relationship{
 				IsManyToMany:            true,
-				LocalColumns:            append([]string(nil), rightPKNames...),
+				LocalColumns:            append([]string(nil), rightKeyCols...),
 				RemoteTable:             leftTable.Name,
-				RemoteColumns:           append([]string(nil), leftPKNames...),
+				RemoteColumns:           append([]string(nil), leftKeyCols...),
 				RemoteTableKey:          leftTable.Key,
 				JunctionTable:           jc.Table,
 				JunctionTableKey:        junctionKey,
@@ -282,7 +285,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 			// Add edge list from left to junction
 			leftTable.Relationships = append(leftTable.Relationships, Relationship{
 				IsEdgeList:              true,
-				LocalColumns:            append([]string(nil), leftPKNames...),
+				LocalColumns:            append([]string(nil), leftKeyCols...),
 				RemoteTable:             jc.Table, // Points to junction table for edge type
 				RemoteColumns:           append([]string(nil), leftJunctionCols...),
 				RemoteTableKey:          junctionKey,
@@ -296,7 +299,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 			// Add edge list from right to junction
 			rightTable.Relationships = append(rightTable.Relationships, Relationship{
 				IsEdgeList:              true,
-				LocalColumns:            append([]string(nil), rightPKNames...),
+				LocalColumns:            append([]string(nil), rightKeyCols...),
 				RemoteTable:             jc.Table, // Points to junction table for edge type
 				RemoteColumns:           append([]string(nil), rightJunctionCols...),
 				RemoteTableKey:          junctionKey,
@@ -311,6 +314,27 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 	}
 
 	return nil
+}
+
+// junctionKeyUsable reports whether a foreign key of a junction table can be used with the table found for it in the same database.
+func junctionKeyUsable(ctx context.Context, junction tablekey.TableKey, fk JunctionFKInfo, table *Table) bool {
+	if table.UnusableKey || fk.UnusableKey {
+		return false
+	}
+	reason := ""
+	if fk.ReferencedDatabase != "" && !strings.EqualFold(fk.ReferencedDatabase, junction.Database) {
+		reason = "referenced_table_in_other_database" // table only has the same name
+	} else if slices.ContainsFunc(fk.EffectiveReferencedColumns(), func(name string) bool {
+		return !slices.ContainsFunc(table.Columns, func(col Column) bool { return col.Name == name })
+	}) {
+		reason = "referenced_column_hidden"
+	}
+	if reason == "" {
+		return true
+	}
+	slog.Default().WarnContext(ctx, "junction table relationship left out",
+		slog.String("database", junction.Database), slog.String("table", junction.Table), slog.String("constraint", fk.ConstraintName), slog.String("reason", reason))
+	return false
 }
 
 // ResolveCrossDatabaseRelationships adds one-to-many relationships across database

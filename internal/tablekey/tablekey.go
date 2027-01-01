@@ -6,7 +6,11 @@
 // for existing single-database users.
 package tablekey
 
-import "tidb-graphql/internal/sqlutil"
+import (
+	"strings"
+
+	"tidb-graphql/internal/sqlutil"
+)
 
 // TableKey uniquely identifies a table within a (possibly multi-database)
 // schema.  Database is the physical SQL TABLE_SCHEMA name; Table is the SQL
@@ -47,6 +51,12 @@ func (k TableKey) MapKey() string {
 // String implements fmt.Stringer; returns the same value as MapKey.
 func (k TableKey) String() string {
 	return k.MapKey()
+}
+
+// Matches reports whether both keys name the same table. TiDB ignores case in database names, so the one in a foreign key can differ from
+// the configured one.
+func (k TableKey) Matches(other TableKey) bool {
+	return k.Table == other.Table && strings.EqualFold(k.Database, other.Database)
 }
 
 // IsZero reports whether the key is the zero value (both fields empty).

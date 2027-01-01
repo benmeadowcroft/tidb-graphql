@@ -104,10 +104,10 @@ func expectTiDBStructuralFingerprintQueries(mock sqlmock.Sqlmock, databaseNames 
 			fixture.primaryKeys,
 		))
 
-	mock.ExpectQuery("REFERENCED_TABLE_NAME IS NOT NULL").
+	mock.ExpectQuery(`(?s)COALESCE\(REFERENCED_TABLE_SCHEMA, ''\),.*REFERENCED_TABLE_NAME IS NOT NULL`).
 		WithArgs(args...).
 		WillReturnRows(rowsFromStrings(
-			[]string{"TABLE_SCHEMA", "TABLE_NAME", "CONSTRAINT_NAME", "COLUMN_NAME", "REFERENCED_TABLE_NAME", "REFERENCED_COLUMN_NAME", "ORDINAL_POSITION", "POSITION_IN_UNIQUE_CONSTRAINT"},
+			[]string{"TABLE_SCHEMA", "TABLE_NAME", "CONSTRAINT_NAME", "COLUMN_NAME", "REFERENCED_TABLE_SCHEMA", "REFERENCED_TABLE_NAME", "REFERENCED_COLUMN_NAME", "ORDINAL_POSITION", "POSITION_IN_UNIQUE_CONSTRAINT"},
 			fixture.foreignKeys,
 		))
 
@@ -154,7 +154,7 @@ func TestComputeFingerprint(t *testing.T) {
 			{"testdb", "alpha", "id", "1"},
 		},
 		foreignKeys: [][]string{
-			{"testdb", "alpha", "fk_alpha_parent", "parent_id", "parent", "id", "1", "1"},
+			{"testdb", "alpha", "fk_alpha_parent", "parent_id", "testdb", "parent", "id", "1", "1"},
 		},
 		indexes: [][]string{
 			{"testdb", "alpha", "PRIMARY", "0", "1", "id", "A", "", "", "BTREE"},

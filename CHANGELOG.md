@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.2](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.14.1...v0.14.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* apply column filters to whole keys, which removes fields of tables with a partly hidden key ([#96](https://github.com/benmeadowcroft/tidb-graphql/issues/96)) ([26adc34](https://github.com/benmeadowcroft/tidb-graphql/commit/26adc341a700c239ddc3627ff7d6611b1dfc369f))
+* apply deny_mutation_columns to nested creates ([#96](https://github.com/benmeadowcroft/tidb-graphql/issues/96)) ([26adc34](https://github.com/benmeadowcroft/tidb-graphql/commit/26adc341a700c239ddc3627ff7d6611b1dfc369f))
+
 ## [0.14.1](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.14.0...v0.14.1) (2026-12-31)
 
 

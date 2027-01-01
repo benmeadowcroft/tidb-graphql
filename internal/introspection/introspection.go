@@ -69,6 +69,7 @@ type ForeignKey struct {
 	ReferencedDatabase string // e.g., "other_db"; empty means same database
 	ConstraintName     string // e.g., "books_ibfk_1"
 	OrdinalPosition    int    // Column position within the FK constraint
+	UnusableKey        bool   // Another column of the constraint is hidden, so it can't be used
 }
 
 // Relationship represents either direction of a FK relationship
@@ -95,6 +96,9 @@ type Relationship struct {
 	// JunctionTableKey is the fully-qualified key for the junction table. Set alongside JunctionTable.
 	JunctionTableKey tablekey.TableKey
 	GraphQLFieldName string // e.g., "volume" or "books" or "departmentEmployees"
+	// UnusableKey is set if a key of the relationship has a hidden column. The relationship only keeps its name, so that no other
+	// relationship gets it, and is dropped once all fields are named.
+	UnusableKey bool
 }
 
 // JunctionType indicates how a junction table should be handled.
@@ -115,6 +119,7 @@ type JunctionFKInfo struct {
 	ColumnNames       []string // FK columns in junction table (ordered)
 	ReferencedTable   string   // Target table
 	ReferencedColumns []string // Target columns (ordered)
+	UnusableKey       bool     // See ForeignKey.UnusableKey
 }
 
 // JunctionConfig contains configuration for a single junction table.
@@ -150,6 +155,8 @@ type Table struct {
 	ForeignKeys           []ForeignKey
 	Relationships         []Relationship
 	Indexes               []Index
+	// UnusableKey is set if some columns of the primary key are hidden. The others don't identify a row, so PrimaryKeyColumns returns none.
+	UnusableKey bool
 }
 
 // Schema represents the introspected database schema

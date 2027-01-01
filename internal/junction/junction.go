@@ -43,6 +43,7 @@ type FKInfo struct {
 	ColumnNames       []string // FK columns in junction table (ordered)
 	ReferencedTable   string   // Target table (e.g., "employees")
 	ReferencedColumns []string // Target columns (ordered)
+	UnusableKey       bool     // See introspection.ForeignKey
 }
 
 // Info contains classification metadata for a junction table.
@@ -86,12 +87,14 @@ func (m Map) ToIntrospectionMap() introspection.JunctionMap {
 				ColumnNames:       append([]string(nil), info.LeftFK.ColumnNames...),
 				ReferencedTable:   info.LeftFK.ReferencedTable,
 				ReferencedColumns: append([]string(nil), info.LeftFK.ReferencedColumns...),
+				UnusableKey:       info.LeftFK.UnusableKey,
 			},
 			RightFK: introspection.JunctionFKInfo{
 				ConstraintName:    info.RightFK.ConstraintName,
 				ColumnNames:       append([]string(nil), info.RightFK.ColumnNames...),
 				ReferencedTable:   info.RightFK.ReferencedTable,
 				ReferencedColumns: append([]string(nil), info.RightFK.ReferencedColumns...),
+				UnusableKey:       info.RightFK.UnusableKey,
 			},
 		}
 	}
@@ -246,6 +249,7 @@ func toFKInfo(fk introspection.ForeignKeyConstraint) FKInfo {
 		ColumnNames:       append([]string(nil), fk.ColumnNames...),
 		ReferencedTable:   fk.ReferencedTable,
 		ReferencedColumns: append([]string(nil), fk.ReferencedColumns...),
+		UnusableKey:       fk.UnusableKey,
 	}
 }
 

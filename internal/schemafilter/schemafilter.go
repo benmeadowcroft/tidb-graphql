@@ -3,6 +3,7 @@ package schemafilter
 
 import (
 	"context"
+	"log/slog"
 	"path"
 	"slices"
 	"strings"
@@ -19,12 +20,14 @@ type Config struct {
 	DenyColumns      map[string][]string `mapstructure:"deny_columns"`
 	// DenyMutationTables and DenyMutationColumns apply additional restrictions to writes.
 	// They do not affect query visibility and are evaluated during mutation schema generation.
+	// A denied column isn't written from a request, neither from an input field nor through a connect or nested create.
 	DenyMutationTables  []string            `mapstructure:"deny_mutation_tables"`
 	DenyMutationColumns map[string][]string `mapstructure:"deny_mutation_columns"`
 }
 
 // Apply filters tables, columns, indexes, and relationships in place.
 // Missing allow lists default to allow-all; deny rules always win.
+// A key of which only some columns are allowed is marked as unusable, because the others don't identify a row.
 func Apply(ctx context.Context, schema *introspection.Schema, cfg Config) {
 	if schema == nil {
 		return
@@ -53,15 +56,22 @@ func Apply(ctx context.Context, schema *introspection.Schema, cfg Config) {
 		table := &filteredTables[i]
 		allowedColumns := make(map[string]bool)
 		filteredColumns := make([]introspection.Column, 0, len(table.Columns))
+		keyHidden, keyVisible := false, false
 		for _, column := range table.Columns {
 			if !columnAllowed(table.Name, column.Name, cfg.AllowColumns, cfg.DenyColumns) {
+				keyHidden = keyHidden || column.IsPrimaryKey
 				continue
 			}
+			keyVisible = keyVisible || column.IsPrimaryKey
 			filteredColumns = append(filteredColumns, column)
 			allowedColumns[column.Name] = true
 		}
 
 		table.Columns = filteredColumns
+		if keyHidden && keyVisible {
+			table.UnusableKey = true
+			warnUnusableKey(ctx, *table, "PRIMARY")
+		}
 		allowedColumnsByTable[table.Name] = allowedColumns
 	}
 
@@ -73,7 +83,7 @@ func Apply(ctx context.Context, schema *introspection.Schema, cfg Config) {
 
 		allowedColumns := allowedColumnsByTable[table.Name]
 		table.Indexes = filterIndexes(table.Indexes, allowedColumns)
-		table.ForeignKeys = filterForeignKeys(table.ForeignKeys, allowedColumns, allowedTableNames, allowedColumnsByTable)
+		table.ForeignKeys = filterForeignKeys(ctx, table, allowedColumns, allowedTableNames, allowedColumnsByTable)
 		table.Relationships = nil
 		finalTables = append(finalTables, table)
 	}
@@ -134,10 +144,12 @@ func filterIndexes(indexes []introspection.Index, allowedColumns map[string]bool
 	return filtered
 }
 
-func filterForeignKeys(fks []introspection.ForeignKey, allowedColumns map[string]bool, allowedTables map[string]bool, allowedColumnsByTable map[string]map[string]bool) []introspection.ForeignKey {
-	filtered := make([]introspection.ForeignKey, 0, len(fks))
-	for _, fk := range fks {
+func filterForeignKeys(ctx context.Context, table introspection.Table, allowedColumns map[string]bool, allowedTables map[string]bool, allowedColumnsByTable map[string]map[string]bool) []introspection.ForeignKey {
+	filtered := make([]introspection.ForeignKey, 0, len(table.ForeignKeys))
+	hidden := make(map[string]bool) // constraints with a hidden column
+	for _, fk := range table.ForeignKeys {
 		if !allowedColumns[fk.ColumnName] {
+			hidden[fk.ConstraintName] = true
 			continue
 		}
 		// Cross-database FKs reference a table in another database; that table is
@@ -153,11 +165,31 @@ func filterForeignKeys(fks []introspection.ForeignKey, allowedColumns map[string
 		}
 		remoteColumns := allowedColumnsByTable[fk.ReferencedTable]
 		if remoteColumns == nil || !remoteColumns[fk.ReferencedColumn] {
+			hidden[fk.ConstraintName] = true
 			continue
 		}
 		filtered = append(filtered, fk)
 	}
+
+	warned := make(map[string]bool)
+	for i := range filtered {
+		// Without a name, every column is a constraint of its own. See introspection.ForeignKeyConstraints.
+		name := filtered[i].ConstraintName
+		if name == "" || !hidden[name] {
+			continue
+		}
+		filtered[i].UnusableKey = true
+		if !warned[name] {
+			warned[name] = true
+			warnUnusableKey(ctx, table, name)
+		}
+	}
 	return filtered
+}
+
+func warnUnusableKey(ctx context.Context, table introspection.Table, key string) {
+	slog.Default().WarnContext(ctx, "key is not used because schema_filters hides some of its columns",
+		slog.String("database", table.Key.Database), slog.String("table", table.Name), slog.String("key", key))
 }
 
 func matchesAny(value string, patterns []string) bool {

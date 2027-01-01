@@ -2,7 +2,6 @@ package cursor
 
 import (
 	"encoding/base64"
-	"math"
 	"testing"
 	"time"
 
@@ -318,7 +317,7 @@ func TestParseCursorValues_Float(t *testing.T) {
 		typ, value string
 		want       any
 	}{
-		{"FLOAT", "0.1", float64(float32(0.1))}, {"float", "16777217", float64(16777216)}, {"float", "-0", math.Copysign(0, -1)},
+		{"FLOAT", "0.1", float64(float32(0.1))}, {"float", "16777217", float64(16777216)}, {"float", "-0", 0.0},
 		{"float", "1e39", nil}, {"float", "nan", nil}, {"float", "inf", nil}, {"float", "x", nil}, {"double", "0.1", 0.1},
 	} {
 		values, err := ParseCursorValues(texts(tc.value), []introspection.Column{{Name: "code", DataType: tc.typ}})

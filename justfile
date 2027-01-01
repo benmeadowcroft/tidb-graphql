@@ -159,7 +159,7 @@ update-schema-snapshot:
         echo "Error: TIDB_HOST, TIDB_USER and TIDB_PASSWORD must be set (see tests/README.md)."
         exit 1
     fi
-    UPDATE_SCHEMA_SNAPSHOT=1 go test -v -count=1 -tags=integration ./tests/integration -run '^TestSchemaSnapshot_'
+    UPDATE_SCHEMA_SNAPSHOT=1 go test -v -count=1 -tags=integration ./tests/integration -run '^TestSchemaSnapshot_|^TestInexactKeysSchema$'
     git status --short -- tests/integration/testdata
 
 # Run one package's tests verbosely:  just test-pkg internal/planner

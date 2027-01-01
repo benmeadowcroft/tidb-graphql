@@ -71,7 +71,7 @@ type connectionWindow struct {
 	before    string
 }
 
-// seekBuilder builds a cursor seek condition from column names, values, and per-column directions.
+// seekBuilder builds a cursor seek condition from columns, values, and per-column directions.
 type seekBuilder func(columns []introspection.Column, values []interface{}, directions []string) sq.Sqlizer
 
 // whereBuilder builds a WHERE clause for a table from a filter input map.

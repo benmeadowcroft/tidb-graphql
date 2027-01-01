@@ -183,6 +183,8 @@ func TestNullableCursors(t *testing.T) {
 	}
 	s.want(t, `{spots(orderBy:{a:DESC},first:1){edges{cursor}}}`, `{"spots":{"edges":[{"cursor":"`+cursor("a", "DESC", `"6","4"`)+`"}]}}`)
 	s.want(t, `{spots(orderBy:{b:DESC},first:1){edges{cursor}}}`, `{"spots":{"edges":[{"cursor":"`+cursor("b", "DESC", `"0.3","4"`)+`"}]}}`)
-	s.refused(t, after("c", "ASC", `null,"1"`))
-	s.refused(t, after("a", "ASC", `null,null`))
+	for query, column := range map[string]string{after("c", "ASC", `null,"1"`): "c", after("a", "ASC", `null,null`): "id"} {
+		_, errs := s.do(t.Context(), query)
+		assert.Contains(t, errs, "invalid cursor value for "+column+": null", query)
+	}
 }

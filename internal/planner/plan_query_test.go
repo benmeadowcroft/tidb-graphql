@@ -254,6 +254,18 @@ func TestPlanQuery_ListFieldOrderByMultipleFields(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, plan)
 }
+func TestPlanQuery_UnusableUniqueKey(t *testing.T) {
+	for _, unusable := range []bool{false, true} {
+		table := testTable()
+		table.Indexes = append(table.Indexes, introspection.Index{Name: "email", Unique: true, UnusableKey: unusable, Columns: []string{"email"}})
+		field := &ast.Field{Name: &ast.Name{Value: "user_by_email"}}
+		_, err := PlanQuery(&introspection.Schema{Tables: []introspection.Table{table}}, field, map[string]interface{}{"email": "a"})
+		if (err != nil) != unusable {
+			t.Errorf("unusable %v: got error %v", unusable, err)
+		}
+	}
+}
+
 func TestPlanQuery_PKField(t *testing.T) {
 	dbSchema := &introspection.Schema{
 		Tables: []introspection.Table{

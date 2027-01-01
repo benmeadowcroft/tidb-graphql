@@ -4,7 +4,12 @@
 package integration
 
 import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +19,7 @@ import (
 	"tidb-graphql/internal/testutil/schemasnapshot"
 	"tidb-graphql/internal/testutil/tidbcloud"
 
+	"github.com/graphql-go/graphql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,116 +48,136 @@ func inexactKeyTables(typ string) []string {
 	}
 }
 
-// buildInexactSchema returns the signatures with each Decimal as a Float, so that the same tables with either type of key can be compared.
-func buildInexactSchema(t *testing.T, db *tidbcloud.TestDB, filters schemafilter.Config) (storedKeySchema, map[string]string) {
+// inexactKeySchema returns each field, argument and Node of the schema, with each Decimal as a Float, so that the same tables with either type
+// of key can be compared.
+func inexactKeySchema(t *testing.T, db *tidbcloud.TestDB, filters schemafilter.Config) map[string]string {
 	t.Helper()
 	s := buildFilteredSchema(t, db, filters)
-	out := map[string]string{}
-	for field, typ := range s.signatures() {
-		out[strings.ReplaceAll(field, "Decimal", "Float")] = strings.ReplaceAll(typ, "Decimal", "Float")
+	all := s.signatures()
+	for _, name := range s.nodes() {
+		all[name+" implements Node"] = "yes"
 	}
-	return s, out
+	for name, typ := range s.TypeMap() {
+		if object, ok := typ.(*graphql.Object); ok && !strings.HasPrefix(name, "__") {
+			for field, def := range object.Fields() {
+				for _, arg := range def.Args {
+					all[name+"."+field+"("+arg.Name()+")"] = arg.Type.String()
+				}
+			}
+		}
+	}
+	out := map[string]string{}
+	for key, typ := range all {
+		out[strings.ReplaceAll(key, "Decimal", "Float")] = strings.ReplaceAll(typ, "Decimal", "Float")
+	}
+	return out
 }
 
-// TestInexactKeysSchema compares tables that have a FLOAT or DOUBLE in their keys with the same tables with a DECIMAL.
+// schemaDifferences lists what is gone, changed or new. For a type that is gone it doesn't list the fields.
+func schemaDifferences(before, after map[string]string) string {
+	types := map[string]bool{}
+	for key := range after {
+		types[strings.FieldsFunc(key, func(r rune) bool { return r == '.' || r == ' ' })[0]] = true
+	}
+	lines := map[string]bool{}
+	for key, typ := range before {
+		typeName := strings.FieldsFunc(key, func(r rune) bool { return r == '.' || r == ' ' })[0]
+		field, _, isArgument := strings.Cut(key, "(")
+		switch now, stays := after[key]; {
+		case !types[typeName]:
+			lines["- type "+typeName] = true
+		case !stays && (!isArgument || after[field] != ""):
+			lines["- "+key] = true
+		case stays && now != typ:
+			lines["~ "+key+": "+typ+" -> "+now] = true
+		}
+	}
+	for key, typ := range after {
+		if before[key] == "" {
+			lines["+ "+key+": "+typ] = true
+		}
+	}
+	return strings.Join(slices.Sorted(maps.Keys(lines)), "\n") + "\n"
+}
+
+// TestInexactKeysSchema compares tables that have a FLOAT or DOUBLE in their keys with the same tables with a DECIMAL. In v0.14.2, both had the
+// same schema. The differences are in testdata, for each filter setting. `just update-schema-snapshot` writes them again.
 func TestInexactKeysSchema(t *testing.T) {
 	requireIntegrationEnv(t)
 	exact := tidbcloud.NewTestDB(t)
 	execStatements(t, exact.DB, inexactKeyTables("DECIMAL(9,2)")...)
 	settings := map[string]schemafilter.Config{
-		"none": {},
-		"part of the keys hidden": denyColumns(map[string][]string{
+		"no_filters": {},
+		"part_of_the_keys_hidden": denyColumns(map[string][]string{
 			"parts": {"org_id"}, "offers": {"org"}, "price_tags": {"tag_id"}, "price_marks": {"price_code"}, "trios": {"box_code"}}),
-		"writes denied": {DenyMutationTables: []string{"odds", "price_tags"}, DenyMutationColumns: map[string][]string{"*": {"*_id", "box_code"}}},
-		"whole keys hidden": denyColumns(map[string][]string{
+		"writes_denied": {DenyMutationTables: []string{"odds", "price_tags"}, DenyMutationColumns: map[string][]string{"*": {"*_id", "box_code"}}},
+		"whole_keys_hidden": denyColumns(map[string][]string{
 			"prices": {"code"}, "meters": {"id"}, "parts": {"org_id", "code"}, "odds": {"code"}, "boxes": {"code"}, "kids": {"*_code"}, "offers": {"price"},
 			"sales": {"price"}, "deals": {"price"}, "price_tags": {"price_code"}, "price_marks": {"price_code"}, "box_marks": {"box_code"}, "trios": {"box_code"}}),
 	}
 	twins := map[string]map[string]string{}
 	for name, filters := range settings {
-		_, twins[name] = buildInexactSchema(t, exact, filters)
+		twins[name] = inexactKeySchema(t, exact, filters)
 	}
 	for _, typ := range []string{"FLOAT", "DOUBLE", "REAL", "FLOAT(9,2)", "DOUBLE UNSIGNED"} {
 		t.Run(typ, func(t *testing.T) {
 			db := tidbcloud.NewTestDB(t)
 			execStatements(t, db.DB, inexactKeyTables(typ)...)
 			for name, filters := range settings {
-				s, got := buildInexactSchema(t, db, filters)
-				changed := map[string]string{}
-				for field, fieldType := range got {
-					if want := twins[name][field]; want != fieldType {
-						changed[field] = want + " -> " + fieldType
-					}
-				}
-				for field, change := range changed {
-					assert.Contains(t, []string{"Float -> Float!", "Int -> Int!"}, change, "%s: %s", name, field)
-				}
-				if name == "whole keys hidden" {
-					assert.Empty(t, without(got, slices.Sorted(maps.Keys(twins[name]))), "a key that is hidden completely loses nothing more")
-					assert.Empty(t, changed)
-				}
-				if name != "none" {
+				differences := schemaDifferences(twins[name], inexactKeySchema(t, db, filters))
+				if name == "whole_keys_hidden" {
+					assert.Equal(t, "\n", differences, "a key that is hidden completely loses nothing more")
 					continue
 				}
-				assert.Equal(t, map[string]string{
-					"CreateBoxMarkInput.boxCode": "Float -> Float!", "CreateDealInput.price": "Float -> Float!", "CreateKidInput.boxCode": "Float -> Float!",
-					"CreateSaleInput.orgId": "Int -> Int!", "CreateSaleInput.price": "Float -> Float!", "CreateOrgDealsNestedInput.price": "Float -> Float!",
-					"CreateOrgTriosNestedInput.boxCode": "Float -> Float!", "CreateTagBoxMarksNestedInput.boxCode": "Float -> Float!",
-					"CreateTagPriceMarksNestedInput.priceCode": "Float -> Float!", "CreateTagTriosNestedInput.boxCode": "Float -> Float!",
-				}, changed)
-				types := map[string]bool{}
-				for field := range got {
-					typeName, _, _ := strings.Cut(field, ".")
-					types[typeName] = true
-				}
-				goneTypes, lost := map[string]bool{}, []string{}
-				for _, field := range without(got, slices.Sorted(maps.Keys(twins[name]))) {
-					if typeName, _, _ := strings.Cut(field, "."); types[typeName] {
-						lost = append(lost, field)
-					} else {
-						goneTypes[typeName] = true
-					}
-				}
-				assert.Equal(t, strings.Fields(inexactKeyLostFields), lost)
-				assert.Equal(t, strings.Fields(inexactKeyGoneTypes), slices.Sorted(maps.Keys(goneTypes)))
-				assert.Equal(t, []string{"BoxMarks", "Boxes", "Deals", "Exacts", "Kids", "Offers", "Orgs", "Sales", "Tags"}, s.nodes())
+				update := typ == "FLOAT" && os.Getenv("UPDATE_SCHEMA_SNAPSHOT") == "1"
+				assert.NoError(t, schemasnapshot.Compare(filepath.Join("testdata", "inexact_keys", name+".txt"), differences, update))
 			}
 		})
 	}
 }
 
-// Fields that go from types that stay, and types that go.
-const inexactKeyLostFields = `BoxMarks.box BoxMarksWhere.box Boxes.boxMarks Boxes.kids Boxes.trios BoxesWhere.boxMarks BoxesWhere.kids BoxesWhere.trios
-	ConnectPriceInput.id CreateBoxInput.boxMarksCreate CreateBoxInput.kidsCreate CreateBoxInput.triosCreate CreateBoxMarkInput.boxConnect
-	CreateDealInput.orgConnect CreateKidInput.boxCodeRefConnect CreateKidInput.priceCodeRefConnect CreateOrgDealsNestedInput.orgConnect
-	CreateOrgTriosNestedInput.boxCodeRefConnect CreateSaleInput.orgConnect CreateTagBoxMarksNestedInput.boxConnect CreateTagInput.pricesConnect
-	CreateTagPriceMarksNestedInput.priceConnect CreateTagTriosNestedInput.boxCodeRefConnect Deals.org DealsWhere.org Kids.boxCodeRef
-	Kids.priceCodeRef KidsWhere.boxCodeRef KidsWhere.priceCodeRef Meters.id Mutation.createMeter Mutation.createOdd Mutation.createPart
-	Mutation.createPrice Mutation.createPriceMark Mutation.createTrio Mutation.deleteMeter Mutation.deleteOdd Mutation.deletePart
-	Mutation.deletePrice Mutation.deletePriceMark Mutation.deleteTrio Mutation.updateMeter Mutation.updateOdd Mutation.updatePart
-	Mutation.updatePrice Mutation.updatePriceMark Odds.id Orgs.parts Orgs.trios Parts.id PriceMarks.id PriceMarks.price Prices.id
-	Prices.priceCodeKids Prices.priceMarks Prices.tags Query.boxMark_by_boxCode_tagId Query.box_by_code Query.meter Query.meter_by_databaseId
-	Query.meters Query.odd Query.odd_by_code Query.odds Query.offer_by_org_price Query.part Query.part_by_orgId_code Query.parts Query.price
-	Query.priceMark Query.priceMark_by_priceCode_tagId Query.priceMarks Query.price_by_code Query.prices Query.searchPricesByEmbVector
-	Query.trio Query.trio_by_boxCode_orgId_tagId Query.trios Sales.org SalesWhere.org Tags.priceMarks Tags.prices Tags.trios TagsWhere.prices
-	Trios.boxCodeRef Trios.id`
+// TestInexactKeysWarnings has keys that a filter also hides a part of. Each key has one warning, for the first reason.
+func TestInexactKeysWarnings(t *testing.T) {
+	requireIntegrationEnv(t)
+	db := tidbcloud.NewTestDB(t)
+	execStatements(t, db.DB,
+		"CREATE TABLE prices (code FLOAT PRIMARY KEY, n DOUBLE, m INT, UNIQUE KEY n(n), UNIQUE KEY nm(n,m), KEY plain(n))",
+		"CREATE TABLE parts (org INT NOT NULL, code FLOAT NOT NULL, PRIMARY KEY(org,code))",
+		"CREATE TABLE gone (code FLOAT PRIMARY KEY)",
+		"CREATE TABLE kids (id INT PRIMARY KEY, org INT, code FLOAT, n DOUBLE, CONSTRAINT kid_part FOREIGN KEY(org,code) REFERENCES parts(org,code), CONSTRAINT kid_price FOREIGN KEY(n) REFERENCES prices(n))")
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	buildFilteredSchema(t, db, denyColumns(map[string][]string{"parts": {"org"}, "gone": {"code"}}))
+	var got []string
+	for line := range strings.Lines(logs.String()) {
+		var entry struct{ Msg, Database, Table, Key string }
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+		if reason, ok := strings.CutPrefix(entry.Msg, "key is not used because "); ok {
+			assert.Equal(t, db.DatabaseName, entry.Database)
+			got = append(got, entry.Table+" "+entry.Key+": "+reason)
+		}
+	}
+	const inexact, hidden = ": it has a FLOAT or DOUBLE column", ": schema_filters hides some of its columns"
+	assert.ElementsMatch(t, []string{"prices PRIMARY" + inexact, "prices n" + inexact, "prices nm" + inexact, "kids kid_price" + inexact, "parts PRIMARY" + hidden, "kids kid_part" + hidden}, got)
+}
 
-const inexactKeyGoneTypes = `BoxesScalarWhere BoxesWhereToOneRelationFilter ConnectBoxByCodeInput ConnectBoxByNInput ConnectBoxInput ConnectOfferByOrgPriceInput
-	ConnectOfferInput CreateBoxBoxMarksNestedInput CreateBoxKidsNestedInput CreateBoxTriosNestedInput CreateMeterInput CreateMeterSuccess
-	CreateOddInput CreateOddSuccess CreatePartInput CreatePartSuccess CreatePriceInput CreatePriceMarkInput CreatePriceMarkSuccess
-	CreatePricePriceCodeKidsNestedInput CreatePricePriceMarksNestedInput CreatePricePriceNKidsNestedInput CreatePriceSuccess CreateTrioInput
-	CreateTrioSuccess DeleteMeterSuccess DeleteOddSuccess DeletePartSuccess DeletePriceMarkSuccess DeletePriceSuccess DeleteTrioSuccess
-	KidsScalarWhere KidsWhereToManyRelationFilter MetersAggregateFields MetersAvgFields MetersConnection MetersCountDistinctFields MetersEdge
-	MetersMaxFields MetersMinFields MetersOrderByClauseInput MetersSumFields MetersWhere OddsAggregateFields OddsAvgFields OddsConnection
-	OddsCountDistinctFields OddsEdge OddsMaxFields OddsMinFields OddsOrderByClauseInput OddsSumFields OddsWhere OffersScalarWhere
-	OffersWhereToOneRelationFilter PartsAggregateFields PartsAvgFields PartsConnection PartsCountDistinctFields PartsEdge PartsMaxFields
-	PartsMinFields PartsOrderByClauseInput PartsSumFields PartsWhere PriceMarksAggregateFields PriceMarksAvgFields PriceMarksConnection
-	PriceMarksCountDistinctFields PriceMarksEdge PriceMarksMaxFields PriceMarksMinFields PriceMarksOrderByClauseInput PriceMarksSumFields
-	PriceMarksWhere PricesAggregateFields PricesAvgFields PricesConnection PricesCountDistinctFields PricesEdge PricesEmbVectorConnection
-	PricesEmbVectorEdge PricesMaxFields PricesMinFields PricesOrderByClauseInput PricesSumFields PricesWhere PricesWhereToManyRelationFilter
-	TagsWhereToManyRelationFilter TriosAggregateFields TriosAvgFields TriosConnection TriosCountDistinctFields TriosEdge TriosMaxFields
-	TriosMinFields TriosOrderByClauseInput TriosSumFields TriosWhere UpdateMeterSetInput UpdateMeterSuccess UpdateOddSetInput UpdateOddSuccess
-	UpdatePartSetInput UpdatePartSuccess UpdatePriceMarkSetInput UpdatePriceMarkSuccess UpdatePriceSetInput UpdatePriceSuccess`
+// TestInexactKeysSelector has two unique indexes that want the same name in a connect. In v0.14.2 neither could be used, because the schema
+// had the fields of one and the server read those of the other. Now the one that is left works, whatever the order of the indexes is.
+func TestInexactKeysSelector(t *testing.T) {
+	requireIntegrationEnv(t)
+	db := tidbcloud.NewTestDB(t)
+	execStatements(t, db.DB, "CREATE TABLE rates (id INT PRIMARY KEY, tax FLOAT, rate INT, tax_rate INT, UNIQUE(tax,rate), UNIQUE(tax_rate))", "INSERT INTO rates VALUES (1,1.5,2,3),(2,2.5,3,2)",
+		"CREATE TABLE bills (id INT PRIMARY KEY AUTO_INCREMENT, rate_id INT, FOREIGN KEY(rate_id) REFERENCES rates(id))")
+	for range 8 { // the order of the indexes differs between builds
+		s := buildStoredKeySchema(t, db, nil)
+		s.mutate(t, "mutation{createBill(input:{rateConnect:{byTaxRate:{taxRate:3}}}){__typename}}", "CreateBillSuccess")
+		_, errs := s.do(t.Context(), "mutation{createBill(input:{rateConnect:{byTaxRate:{tax:1.5,rate:2}}}){__typename}}")
+		assert.Contains(t, errs, "invalid value")
+	}
+	assert.Equal(t, []string{"1"}, queryStrings(t, db, "SELECT DISTINCT rate_id FROM bills"))
+}
 
 // TestInexactKeysUse checks what still works for tables with such keys, and what an old request for the rest gets.
 func TestInexactKeysUse(t *testing.T) {

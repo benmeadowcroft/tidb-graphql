@@ -94,6 +94,10 @@ func TestBuildSeekConditionNulls(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tc.want, sql)
 		assert.Equal(t, tc.args, args)
+		sql, args, err = BuildSeekConditionQualified("t", columns, tc.values, tc.directions).ToSql()
+		require.NoError(t, err)
+		assert.Equal(t, strings.NewReplacer("`a`", "`t`.`a`", "`b`", "`t`.`b`", "`id`", "`t`.`id`").Replace(tc.want), sql)
+		assert.Equal(t, tc.args, args)
 	}
 	sql, _, err := BuildSeekCondition(columns[:1], []any{nil}, []string{"DESC"}).ToSql()
 	require.NoError(t, err)

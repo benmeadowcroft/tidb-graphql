@@ -18,11 +18,11 @@ import (
 )
 
 type payloadV2 struct {
-	Version    int      `json:"v"`
-	TypeName   string   `json:"t"`
-	OrderByKey string   `json:"k"`
-	Directions []string `json:"d"`
-	Values     []string `json:"vals"`
+	Version    int       `json:"v"`
+	TypeName   string    `json:"t"`
+	OrderByKey string    `json:"k"`
+	Directions []string  `json:"d"`
+	Values     []*string `json:"vals"`
 }
 
 // bitPrefix marks a BIT value. Cursors up to v0.14.0 held its bytes as text, so "1" could be the key 49. A BIT has at most 8 bytes, so
@@ -50,6 +50,14 @@ func parseValue(col introspection.Column, value string) (interface{}, error) {
 			return int64(i + 1), nil
 		}
 	}
+	// A FLOAT holds 32 bits but is compared as 64, so 0.1 has to be rounded to match the row.
+	if strings.EqualFold(col.DataType, "float") {
+		number, err := strconv.ParseFloat(value, 64)
+		if stored := float64(float32(number)); err == nil && !math.IsNaN(stored) && !math.IsInf(stored, 0) {
+			return stored, nil
+		}
+		return nil, fmt.Errorf("invalid float value")
+	}
 	return nodeid.ParsePKValue(col, value)
 }
 
@@ -60,9 +68,12 @@ func EncodeCursor(typeName, orderByKey string, directions []string, values ...in
 	for i, direction := range directions {
 		normalizedDirections[i] = strings.ToUpper(direction)
 	}
-	stringValues := make([]string, 0, len(values))
-	for _, v := range values {
-		stringValues = append(stringValues, coerceToString(v))
+	stringValues := make([]*string, len(values))
+	for i, v := range values {
+		if v != nil {
+			text := coerceToString(v)
+			stringValues[i] = &text
+		}
 	}
 	payload := payloadV2{
 		Version:    2,
@@ -80,7 +91,7 @@ func EncodeCursor(typeName, orderByKey string, directions []string, values ...in
 
 // DecodeCursor parses a base64-encoded JSON cursor into its components.
 // Returns type name, orderBy key, directions, and string-encoded column values.
-func DecodeCursor(raw string) (typeName, orderByKey string, directions []string, values []string, err error) {
+func DecodeCursor(raw string) (typeName, orderByKey string, directions []string, values []*string, err error) {
 	data, err := base64.StdEncoding.DecodeString(raw)
 	if err != nil {
 		return "", "", nil, nil, fmt.Errorf("invalid cursor: %w", err)
@@ -134,13 +145,19 @@ func ValidateCursor(expectedType, expectedOrderByKey string, expectedDirections 
 
 // ParseCursorValues converts string-encoded cursor values into native Go types
 // based on the column definitions. Reuses nodeid.ParsePKValue for type coercion.
-func ParseCursorValues(stringVals []string, columns []introspection.Column) ([]interface{}, error) {
+func ParseCursorValues(stringVals []*string, columns []introspection.Column) ([]interface{}, error) {
 	if len(stringVals) != len(columns) {
 		return nil, fmt.Errorf("cursor value count mismatch: expected %d, got %d", len(columns), len(stringVals))
 	}
 	result := make([]interface{}, len(stringVals))
 	for i, sv := range stringVals {
-		parsed, err := parseValue(columns[i], sv)
+		if sv == nil {
+			if !columns[i].IsNullable {
+				return nil, fmt.Errorf("invalid cursor value for %s: null", columns[i].Name)
+			}
+			continue
+		}
+		parsed, err := parseValue(columns[i], *sv)
 		if err != nil {
 			return nil, fmt.Errorf("invalid cursor value for %s: %w", columns[i].Name, err)
 		}
@@ -151,17 +168,22 @@ func ParseCursorValues(stringVals []string, columns []introspection.Column) ([]i
 
 // ParseVectorCursorValues parses a vector-search cursor payload where the first
 // value is the computed distance (float) followed by table primary key values.
-func ParseVectorCursorValues(stringVals []string, pkColumns []introspection.Column) (float64, []interface{}, error) {
+func ParseVectorCursorValues(stringVals []*string, pkColumns []introspection.Column) (float64, []interface{}, error) {
 	if len(stringVals) != len(pkColumns)+1 {
 		return 0, nil, fmt.Errorf("cursor value count mismatch: expected %d, got %d", len(pkColumns)+1, len(stringVals))
 	}
-	distance, err := strconv.ParseFloat(stringVals[0], 64)
+	for _, sv := range stringVals {
+		if sv == nil {
+			return 0, nil, fmt.Errorf("invalid cursor value: null")
+		}
+	}
+	distance, err := strconv.ParseFloat(*stringVals[0], 64)
 	if err != nil || math.IsNaN(distance) || math.IsInf(distance, 0) {
 		return 0, nil, fmt.Errorf("invalid cursor distance value")
 	}
 	pkValues := make([]interface{}, len(pkColumns))
 	for i := range pkColumns {
-		parsed, err := parseValue(pkColumns[i], stringVals[i+1])
+		parsed, err := parseValue(pkColumns[i], *stringVals[i+1])
 		if err != nil {
 			return 0, nil, fmt.Errorf("invalid cursor value for %s: %w", pkColumns[i].Name, err)
 		}

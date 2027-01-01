@@ -34,7 +34,7 @@ func testTable() introspection.Table {
 }
 
 func TestBuildSeekCondition_ASC(t *testing.T) {
-	cond := BuildSeekCondition([]string{"id"}, []interface{}{42}, []string{"ASC"})
+	cond := BuildSeekCondition([]introspection.Column{{Name: "id"}}, []interface{}{42}, []string{"ASC"})
 	sql, args, err := cond.ToSql()
 	if err != nil {
 		t.Fatalf("ToSql error: %v", err)
@@ -48,7 +48,7 @@ func TestBuildSeekCondition_ASC(t *testing.T) {
 }
 
 func TestBuildSeekCondition_DESC(t *testing.T) {
-	cond := BuildSeekCondition([]string{"created_at", "id"}, []interface{}{"2024-01-01", 7}, []string{"DESC", "DESC"})
+	cond := BuildSeekCondition([]introspection.Column{{Name: "created_at"}, {Name: "id"}}, []interface{}{"2024-01-01", 7}, []string{"DESC", "DESC"})
 	sql, args, err := cond.ToSql()
 	if err != nil {
 		t.Fatalf("ToSql error: %v", err)
@@ -62,7 +62,7 @@ func TestBuildSeekCondition_DESC(t *testing.T) {
 }
 
 func TestBuildSeekConditionQualified(t *testing.T) {
-	cond := BuildSeekConditionQualified("users", []string{"created_at", "id"}, []interface{}{"2024-01-01", 7}, []string{"ASC", "ASC"})
+	cond := BuildSeekConditionQualified("users", []introspection.Column{{Name: "created_at"}, {Name: "id"}}, []interface{}{"2024-01-01", 7}, []string{"ASC", "ASC"})
 	sql, args, err := cond.ToSql()
 	if err != nil {
 		t.Fatalf("ToSql error: %v", err)
@@ -73,6 +73,31 @@ func TestBuildSeekConditionQualified(t *testing.T) {
 	if len(args) != 3 {
 		t.Errorf("expected 3 args for lexicographic seek, got %d", len(args))
 	}
+}
+
+func TestBuildSeekConditionNulls(t *testing.T) {
+	columns := []introspection.Column{{Name: "a", IsNullable: true}, {Name: "b", IsNullable: true}, {Name: "id"}}
+	for _, tc := range []struct {
+		values     []any
+		directions []string
+		want       string
+		args       []any
+	}{
+		{[]any{1, 2, 3}, []string{"ASC", "ASC", "ASC"}, "((`a` > ?) OR (`a` = ? AND `b` > ?) OR (`a` = ? AND `b` = ? AND `id` > ?))", []any{1, 1, 2, 1, 2, 3}},
+		{[]any{1, 2, 3}, []string{"DESC", "ASC", "DESC"}, "((`a` < ?) OR (`a` IS NULL) OR (`a` = ? AND `b` > ?) OR (`a` = ? AND `b` = ? AND `id` < ?))", []any{1, 1, 2, 1, 2, 3}},
+		{[]any{1, 2, 3}, []string{"ASC", "DESC", "ASC"}, "((`a` > ?) OR (`a` = ? AND `b` < ?) OR (`a` = ? AND `b` IS NULL) OR (`a` = ? AND `b` = ? AND `id` > ?))", []any{1, 1, 2, 1, 1, 2, 3}},
+		{[]any{nil, 2, 3}, []string{"ASC", "ASC", "ASC"}, "((`a` IS NOT NULL) OR (`a` IS NULL AND `b` > ?) OR (`a` IS NULL AND `b` = ? AND `id` > ?))", []any{2, 2, 3}},
+		{[]any{nil, nil, 3}, []string{"DESC", "DESC", "ASC"}, "((`a` IS NULL AND `b` IS NULL AND `id` > ?))", []any{3}},
+		{[]any{1, nil, 3}, []string{"ASC", "ASC", "ASC"}, "((`a` > ?) OR (`a` = ? AND `b` IS NOT NULL) OR (`a` = ? AND `b` IS NULL AND `id` > ?))", []any{1, 1, 1, 3}},
+	} {
+		sql, args, err := BuildSeekCondition(columns, tc.values, tc.directions).ToSql()
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, sql)
+		assert.Equal(t, tc.args, args)
+	}
+	sql, _, err := BuildSeekCondition(columns[:1], []any{nil}, []string{"DESC"}).ToSql()
+	require.NoError(t, err)
+	assert.Equal(t, "1 = 0", sql)
 }
 
 func TestParseFirst_Defaults(t *testing.T) {

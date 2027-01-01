@@ -149,11 +149,7 @@ func PlanVectorSearchConnection(
 		if err != nil {
 			return nil, fmt.Errorf("invalid after cursor: %w", err)
 		}
-		seekColumns := make([]string, 0, len(pkCols)+1)
-		seekColumns = append(seekColumns, vectorDistanceAlias)
-		for _, pk := range pkCols {
-			seekColumns = append(seekColumns, pk.Name)
-		}
+		seekColumns := append([]introspection.Column{{Name: vectorDistanceAlias}}, pkCols...)
 		seekValues := make([]interface{}, 0, len(pkValues)+1)
 		seekValues = append(seekValues, distance)
 		seekValues = append(seekValues, pkValues...)
@@ -357,8 +353,8 @@ func buildVectorConnectionSQL(
 	if whereClause != nil && whereClause.Condition != nil {
 		inner = inner.Where(whereClause.Condition)
 	}
-	// An all-zero vector has no direction, so it has no cosine distance to anything. TiFlash compares such a distance as if it matched
-	// every condition, so the condition on the distance below doesn't remove the row there.
+	// An all-zero vector has no direction, so it has no cosine distance to anything. TiFlash gives it a distance of 1, so the condition
+	// on the distance below doesn't remove the row there.
 	if metric == VectorDistanceMetricCosine {
 		inner = inner.Where(fmt.Sprintf("VEC_L2_NORM(%s) > 0", sqlutil.QuoteIdentifier(vectorColumn.Name)))
 		if searchInput.allZeros {

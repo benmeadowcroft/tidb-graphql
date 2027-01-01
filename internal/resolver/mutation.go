@@ -428,7 +428,7 @@ func (r *Resolver) connectInputForRel(rel introspection.Relationship) *graphql.I
 
 	// One sub-object per non-primary unique index.
 	for _, idx := range remoteTable.Indexes {
-		if !idx.Unique || idx.Name == "PRIMARY" {
+		if !idx.IsLookupKey() {
 			continue
 		}
 		subInput := r.connectByUniqueInput(remoteTable, idx)
@@ -1612,7 +1612,7 @@ func (r *Resolver) resolveConnectField(
 	uniqueByField := make(map[string]*introspection.Index)
 	for i := range remoteTable.Indexes {
 		idx := &remoteTable.Indexes[i]
-		if !idx.Unique || idx.Name == "PRIMARY" {
+		if !idx.IsLookupKey() {
 			continue
 		}
 		fieldName := r.connectByUniqueFieldName(remoteTable, *idx)

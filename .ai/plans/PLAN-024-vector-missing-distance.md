@@ -45,7 +45,7 @@ ORDER BY `__vector_distance`, `id` LIMIT <first + 1>
 ```
 
 1. **Only rows with a finite distance.** `< 1e308` is false for infinity and not true for null.
-2. **With `COSINE`, only rows whose vector has a length.** TiFlash needs it: when a cosine distance isn't a number, TiFlash keeps the row whatever the distance is compared with, although TiDB then shows it as null. `IS NOT NULL`, which the TiDB docs suggest, has the same problem there.
+2. **With `COSINE`, only rows whose vector has a length.** TiFlash needs it: it gives an all-zero vector a cosine distance of 1, so the condition above keeps the row, although TiDB then shows the distance as null. `IS NOT NULL`, which the TiDB docs suggest, has the same problem there. (Corrected with PLAN-025. This used to say that TiFlash keeps such a row whatever the distance is compared with.)
 3. **A `COSINE` search for an all-zero `vector` finds nothing.** No row has a distance to it, so the inner query gets `FALSE`. A value that is zero as a 32-bit float counts as zero, because that is how TiDB stores it. This is decided while the input is read, not by decoding the JSON again.
 
 Cursors keep their format and meaning, so old ones still work. There is no new limit on paging. The new conditions have no values from the request, and names are quoted.

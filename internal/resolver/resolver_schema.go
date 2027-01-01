@@ -171,7 +171,7 @@ func (r *Resolver) addUniqueKeyQueries(owner string, fields graphql.Fields, tabl
 
 	// Iterate through all unique indexes
 	for _, idx := range table.Indexes {
-		if !idx.Unique || idx.Name == "PRIMARY" {
+		if !idx.IsLookupKey() {
 			continue
 		}
 

@@ -171,6 +171,8 @@ A throwaway version of this design, outside the repository, was run on top of 0.
   - P2, fixed: the trial treated all unnamed foreign keys of a table as one. The plan now says how they count, and a unit test covers it.
   - The text on warnings left out unique indexes that a filter removes. Fixed.
 
+- 2027-01-01, Codex, read-only, review of the changes, commit `f8db6f9`, file SHA-256 `ad6184c1…`, base `57e4a7d`: ready. The earlier findings are resolved, and it has no new ones.
+
 ## Outcome
 
 Not started.

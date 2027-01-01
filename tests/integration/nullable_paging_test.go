@@ -46,6 +46,7 @@ func (s storedKeySchema) walk(t *testing.T, parent, list, args string, backward 
 		if len(edges) == 0 {
 			break
 		}
+		require.LessOrEqual(t, len(edges), size, query)
 		page := []string{}
 		for _, edge := range edges {
 			page = append(page, fmt.Sprint(edge.Node.Label))

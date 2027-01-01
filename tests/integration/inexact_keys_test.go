@@ -44,12 +44,13 @@ func inexactKeyTables(typ string) []string {
 		"CREATE TABLE price_marks (price_code " + typ + " NOT NULL, tag_id INT NOT NULL, note INT, PRIMARY KEY(price_code,tag_id), FOREIGN KEY(price_code) REFERENCES prices(code), FOREIGN KEY(tag_id) REFERENCES tags(id))",
 		"CREATE TABLE box_marks (id INT PRIMARY KEY, box_code " + typ + " NOT NULL, tag_id INT NOT NULL, UNIQUE(box_code,tag_id), FOREIGN KEY(box_code) REFERENCES boxes(code), FOREIGN KEY(tag_id) REFERENCES tags(id))",
 		"CREATE TABLE trios (box_code " + typ + " NOT NULL, org_id INT NOT NULL, tag_id INT NOT NULL, PRIMARY KEY(box_code,org_id,tag_id), FOREIGN KEY(box_code) REFERENCES boxes(code), FOREIGN KEY(org_id) REFERENCES orgs(id), FOREIGN KEY(tag_id) REFERENCES tags(id))",
-		"CREATE TABLE exacts (code DECIMAL(9,2) PRIMARY KEY, label INT)",
+		// Both types are always in the schema, so that the filters for both are compared.
+		"CREATE TABLE exacts (code DECIMAL(9,2) PRIMARY KEY, ordinary FLOAT)",
 	}
 }
 
-// inexactKeySchema returns each field, argument and Node of the schema, with each Decimal as a Float, so that the same tables with either type
-// of key can be compared.
+// inexactKeySchema returns each field, argument and Node of the schema. A field of type Decimal counts as a Float, so that the same tables with
+// either type of key can be compared.
 func inexactKeySchema(t *testing.T, db *tidbcloud.TestDB, filters schemafilter.Config) map[string]string {
 	t.Helper()
 	s := buildFilteredSchema(t, db, filters)
@@ -66,11 +67,12 @@ func inexactKeySchema(t *testing.T, db *tidbcloud.TestDB, filters schemafilter.C
 			}
 		}
 	}
-	out := map[string]string{}
+	require.Contains(t, all, "DecimalFilter.eq")
+	require.Contains(t, all, "FloatFilter.eq")
 	for key, typ := range all {
-		out[strings.ReplaceAll(key, "Decimal", "Float")] = strings.ReplaceAll(typ, "Decimal", "Float")
+		all[key] = strings.ReplaceAll(typ, "Decimal", "Float")
 	}
-	return out
+	return all
 }
 
 // schemaDifferences lists what is gone, changed or new. For a type that is gone it doesn't list the fields.
@@ -100,8 +102,8 @@ func schemaDifferences(before, after map[string]string) string {
 	return strings.Join(slices.Sorted(maps.Keys(lines)), "\n") + "\n"
 }
 
-// TestInexactKeysSchema compares tables that have a FLOAT or DOUBLE in their keys with the same tables with a DECIMAL. In v0.14.2, both had the
-// same schema. The differences are in testdata, for each filter setting. `just update-schema-snapshot` writes them again.
+// TestInexactKeysSchema compares tables that have a FLOAT or DOUBLE in their keys with the same tables with a DECIMAL. In v0.14.2, the
+// schemas only differed in the types Float and Decimal. The differences are in testdata, for each filter setting. `just update-schema-snapshot` writes them again.
 func TestInexactKeysSchema(t *testing.T) {
 	requireIntegrationEnv(t)
 	exact := tidbcloud.NewTestDB(t)

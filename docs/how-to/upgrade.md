@@ -20,6 +20,9 @@ Clients can notice other changes:
 
 - Lists in descending order of a column that can be null now have the rows with null too, at the end.
 - Restart paging from the first page if you order by a column that can be null, or by a `FLOAT`. An old cursor can be refused, or continue from the wrong row.
+- If every clause in `orderBy` is `DESC` and some primary key columns aren't named, those are now `DESC` too. Rows with equal values come in the reverse order, and TiDB can read such a page from an index. Old cursors of these lists are refused, so restart paging from the first page. Servers of the old and the new version refuse each other's cursors, so stop the old ones first, or keep each client on one version.
+
+To keep the old order of such a list, keep the clauses that you have and add the missing key columns as `ASC`, in the order of the table's columns: `orderBy: [{ createdAt: DESC }, { databaseId: ASC }]`. Add `orderByPolicy: ALLOW_NON_PREFIX` if no index starts with these columns. Old cursors then work too, also with both versions running, unless you order by a column that can be null or by a `FLOAT`. For those, still restart paging from the first page, and keep each client on one version. The page is as slow as before.
 
 ## To 0.14
 

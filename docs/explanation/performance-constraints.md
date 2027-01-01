@@ -12,6 +12,8 @@ These guardrails keep requests within a reasonable execution envelope, which mat
 
 Indexes are also the lever you have to shape the generated schema. If you add or change indexes, you are effectively telling the system which filters and orderings are safe to expose. If you want `orderBy` on a field, make it an indexed field. If you do not want it, remove the index.
 
+For a large table, end the index of a column that you sort by with the primary key columns, such as `KEY (created_at, id)`. Put several key columns in the order in which the table declares its columns, which can differ from the order in the key. The server adds the key columns to every `orderBy`, and TiDB can then read a page from the index, in ascending and descending order. Without them, TiDB can read and sort the whole table for each page. An index on `created_at` alone is enough if it isn't unique and the primary key is clustered and a single signed integer column. If the data needs a unique index on the column, keep it and add the other one. With both `ASC` and `DESC` in one `orderBy`, TiDB usually has to sort.
+
 If you need to change the constraints, do it knowingly and measure the impact.
 
 ---

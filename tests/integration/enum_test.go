@@ -156,8 +156,8 @@ func TestEnumWithoutLabel(t *testing.T) {
 				list, direction string
 				expected        []int
 			}{
-				{"empties", "ASC", []int{10, 20, 30, 40, 50}}, {"empties", "DESC", []int{50, 40, 30, 10, 20}},
-				{"nullables", "ASC", []int{10, 20, 30, 40, 50}}, {"nullables", "DESC", []int{50, 40, 30, 10, 20}},
+				{"empties", "ASC", []int{10, 20, 30, 40, 50}}, {"empties", "DESC", []int{50, 40, 30, 20, 10}},
+				{"nullables", "ASC", []int{10, 20, 30, 40, 50}}, {"nullables", "DESC", []int{50, 40, 30, 20, 10}},
 			} {
 				assert.Equal(t, tc.expected, s.pageLabels(t, tc.list, "first", "after", ",orderBy:{code:"+tc.direction+"}", 5), "%s %s", tc.list, tc.direction)
 			}

@@ -103,7 +103,7 @@ func TestNullablePaging(t *testing.T) {
 		for _, tc := range types {
 			t.Run(mode.name+"/"+tc.name, func(t *testing.T) {
 				for _, direction := range []string{"ASC", "DESC"} {
-					want := queryStrings(t, db, "SELECT label FROM "+tc.name+"_rows ORDER BY code "+direction+", id")
+					want := queryStrings(t, db, "SELECT label FROM "+tc.name+"_rows ORDER BY code "+direction+", id "+direction)
 					for size := 1; size <= 3; size++ {
 						for _, backward := range []bool{false, true} {
 							got := s.walk(t, "", tc.name+"Rows", ",orderBy:{code:"+direction+"}", backward, size, len(want))
@@ -116,10 +116,9 @@ func TestNullablePaging(t *testing.T) {
 	}
 }
 
-// TestNullablePagingTwoColumns covers each kind of list, with the two columns in each combination of directions.
-func TestNullablePagingTwoColumns(t *testing.T) {
-	requireIntegrationEnv(t)
-	db := tidbcloud.NewTestDB(t)
+// seedNullableLists gives two owners each kind of list. Every pair of a and b occurs three times, and each owner has some of those.
+func seedNullableLists(t *testing.T, db *tidbcloud.TestDB) {
+	t.Helper()
 	execStatements(t, db.DB,
 		"CREATE TABLE owners (id INT PRIMARY KEY)", "INSERT INTO owners VALUES (1),(2)",
 		"CREATE TABLE items (id INT PRIMARY KEY, a INT, b FLOAT, owner_id INT, label INT NOT NULL, KEY(a,b), FOREIGN KEY(owner_id) REFERENCES owners(id))",
@@ -138,6 +137,23 @@ func TestNullablePagingTwoColumns(t *testing.T) {
 			}
 		}
 	}
+}
+
+// keyDirection is the direction that the server gives key columns that a request doesn't name.
+func keyDirection(directions ...string) string {
+	if slices.Contains(directions, "ASC") {
+		return "ASC"
+	}
+	return "DESC"
+}
+
+var directionPairs = [][2]string{{"ASC", "ASC"}, {"ASC", "DESC"}, {"DESC", "ASC"}, {"DESC", "DESC"}}
+
+// TestNullablePagingTwoColumns covers each kind of list, with the two columns in each combination of directions.
+func TestNullablePagingTwoColumns(t *testing.T) {
+	requireIntegrationEnv(t)
+	db := tidbcloud.NewTestDB(t)
+	seedNullableLists(t, db)
 	owner := `owner(id:"` + encodeStored(`["Owners",1]`) + `"){`
 	for _, mode := range batchDriverModes {
 		schema, executor := buildKeySchema(t, db, mode.interpolate, nil)
@@ -145,11 +161,11 @@ func TestNullablePagingTwoColumns(t *testing.T) {
 		for _, list := range []struct{ parent, name, rows string }{
 			{"", "items", "items"}, {owner, "items", "items WHERE owner_id=1"}, {owner, "ownerPicks", "things WHERE id%3<2"}, {owner, "ownerNotes", "owner_notes WHERE owner_id=1"},
 		} {
-			for _, directions := range [][2]string{{"ASC", "ASC"}, {"ASC", "DESC"}, {"DESC", "ASC"}, {"DESC", "DESC"}} {
-				want := queryStrings(t, db, "SELECT label FROM "+list.rows+" ORDER BY a "+directions[0]+", b "+directions[1]+", label")
+			for _, directions := range directionPairs {
+				want := queryStrings(t, db, "SELECT label FROM "+list.rows+" ORDER BY a "+directions[0]+", b "+directions[1]+", label "+keyDirection(directions[0], directions[1]))
 				require.NotEmpty(t, want)
 				args := fmt.Sprintf(",orderBy:[{a:%s},{b:%s}],orderByPolicy:ALLOW_NON_PREFIX", directions[0], directions[1])
-				for _, size := range []int{1, 4} {
+				for _, size := range []int{1, 2, 4} {
 					for _, backward := range []bool{false, true} {
 						assert.Equal(t, want, s.walk(t, list.parent, list.name, args, backward, size, len(want)), "%s, %s%s %v, pages of %d, backward %v", mode.name, list.parent, list.name, directions, size, backward)
 					}
@@ -159,31 +175,43 @@ func TestNullablePagingTwoColumns(t *testing.T) {
 	}
 }
 
-// TestNullableCursors uses cursors written out as v0.14.2 made them, and cursors with a null.
+// TestNullableCursors uses cursors written out as v0.14.2 made them, cursors in the order that v0.15 reads, and cursors with a null. In
+// v0.14.2 the key was always ASC, so its cursors for a descending column are refused, unless the request names the key.
 func TestNullableCursors(t *testing.T) {
 	requireIntegrationEnv(t)
 	db := tidbcloud.NewTestDB(t)
 	execStatements(t, db.DB, "CREATE TABLE spots (id INT PRIMARY KEY, a INT, b FLOAT, c INT NOT NULL, KEY(a), KEY(b), KEY(c))",
 		"INSERT INTO spots VALUES (1,NULL,NULL,1),(2,NULL,NULL,2),(3,5,0.1,3),(4,6,0.3,4)")
 	s := buildStoredKeySchema(t, db, nil)
-	cursor := func(column, direction, values string) string {
-		return encodeStored(`{"v":2,"t":"Spots","k":"` + column + `_databaseId","d":["` + direction + `","ASC"],"vals":[` + values + `]}`)
+	cursor := func(column, direction, key, values string) string {
+		return encodeStored(`{"v":2,"t":"Spots","k":"` + column + `_databaseId","d":["` + direction + `","` + key + `"],"vals":[` + values + `]}`)
 	}
 	after := func(column, direction, values string) string {
-		return `{spots(orderBy:{` + column + `:` + direction + `},after:"` + cursor(column, direction, values) + `"){nodes{databaseId}}}`
+		return `{spots(orderBy:{` + column + `:` + direction + `},after:"` + cursor(column, direction, direction, values) + `"){nodes{databaseId}}}`
 	}
 	for _, tc := range []struct{ column, direction, values, want string }{
 		{"a", "ASC", `"5","3"`, `[{"databaseId":4}]`},
-		{"a", "DESC", `"6","4"`, `[{"databaseId":3},{"databaseId":1},{"databaseId":2}]`},
+		{"a", "DESC", `"6","4"`, `[{"databaseId":3},{"databaseId":2},{"databaseId":1}]`},
 		{"b", "ASC", `"0.1","3"`, `[{"databaseId":4}]`},
 		{"c", "DESC", `"3","3"`, `[{"databaseId":2},{"databaseId":1}]`},
 		{"a", "ASC", `null,"1"`, `[{"databaseId":2},{"databaseId":3},{"databaseId":4}]`},
-		{"b", "DESC", `null,"1"`, `[{"databaseId":2}]`},
+		{"b", "DESC", `null,"2"`, `[{"databaseId":1}]`},
+		{"b", "DESC", `null,"1"`, `[]`},
 	} {
 		s.want(t, after(tc.column, tc.direction, tc.values), `{"spots":{"nodes":`+tc.want+`}}`)
 	}
-	s.want(t, `{spots(orderBy:{a:DESC},first:1){edges{cursor}}}`, `{"spots":{"edges":[{"cursor":"`+cursor("a", "DESC", `"6","4"`)+`"}]}}`)
-	s.want(t, `{spots(orderBy:{b:DESC},first:1){edges{cursor}}}`, `{"spots":{"edges":[{"cursor":"`+cursor("b", "DESC", `"0.3","4"`)+`"}]}}`)
+	for _, tc := range []struct{ column, values, want string }{
+		{"a", `"6","4"`, `[{"databaseId":3},{"databaseId":1},{"databaseId":2}]`},
+		{"c", `"3","3"`, `[{"databaseId":2},{"databaseId":1}]`},
+		{"b", `null,"1"`, `[{"databaseId":2}]`},
+	} {
+		old := `,orderByPolicy:ALLOW_NON_PREFIX,after:"` + cursor(tc.column, "DESC", "ASC", tc.values) + `"){nodes{databaseId}}}`
+		_, errs := s.do(t.Context(), `{spots(orderBy:{`+tc.column+`:DESC}`+old)
+		assert.Contains(t, errs, "invalid after cursor: cursor direction mismatch", tc.column)
+		s.want(t, `{spots(orderBy:[{`+tc.column+`:DESC},{databaseId:ASC}]`+old, `{"spots":{"nodes":`+tc.want+`}}`)
+	}
+	s.want(t, `{spots(orderBy:{a:DESC},first:1){edges{cursor}}}`, `{"spots":{"edges":[{"cursor":"`+cursor("a", "DESC", "DESC", `"6","4"`)+`"}]}}`)
+	s.want(t, `{spots(orderBy:{b:DESC},first:1){edges{cursor}}}`, `{"spots":{"edges":[{"cursor":"`+cursor("b", "DESC", "DESC", `"0.3","4"`)+`"}]}}`)
 	for query, column := range map[string]string{after("c", "ASC", `null,"1"`): "c", after("a", "ASC", `null,null`): "id"} {
 		_, errs := s.do(t.Context(), query)
 		assert.Contains(t, errs, "invalid cursor value for "+column+": null", query)

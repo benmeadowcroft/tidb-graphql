@@ -24,15 +24,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// countingExecutor counts the statements a query runs, and the rows it reads.
+// countingExecutor counts the statements a query runs, and the rows it reads. It keeps the last statement.
 type countingExecutor struct {
 	*dbexec.StandardExecutor
 	statements int
 	rows       int
+	last       string
+	lastArgs   []any
 }
 
 func (e *countingExecutor) QueryContext(ctx context.Context, query string, args ...any) (dbexec.Rows, error) {
 	e.statements++
+	e.last, e.lastArgs = query, args
 	rows, err := e.StandardExecutor.QueryContext(ctx, query, args...)
 	return &countingRows{rows, &e.rows}, err
 }

@@ -170,7 +170,7 @@ Notes:
   - `ALLOW_NON_PREFIX`: allows non-prefix ordering for currently exposed indexed fields.
 - Each clause must contain exactly one field.
 - Duplicate fields across clauses are rejected.
-- Missing primary key columns are appended internally as deterministic ASC tie-breakers.
+- Primary key columns that you don't name are added at the end, in the order of the table's columns, so that rows with equal values have a fixed order. They are `DESC` if every clause is `DESC`, and `ASC` otherwise. To choose the direction yourself, name them too. This can need `ALLOW_NON_PREFIX`.
 - Mixed clause directions are supported, but can require additional sorting depending on optimizer/index behavior.
 - Legacy `orderBy: { field: DIR }` syntax is not supported.
 - Cursors created before this format change are not compatible with the v2 cursor format.

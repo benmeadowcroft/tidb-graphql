@@ -189,7 +189,7 @@ func PlanQuery(dbSchema *introspection.Schema, field *ast.Field, args map[string
 
 		// Check for unique key lookups
 		for _, idx := range table.Indexes {
-			if !idx.Unique || idx.Name == "PRIMARY" {
+			if !idx.IsLookupKey() {
 				continue
 			}
 

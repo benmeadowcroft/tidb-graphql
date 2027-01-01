@@ -218,7 +218,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 		}
 
 		// M2M/Edge mappings require full key-column alignment across endpoints and junction FKs.
-		// A key with a hidden column still takes part, so that the fields of other junctions keep their names.
+		// A key that can't be used still takes part, so that the fields of other junctions keep their names.
 		leftPKCols := visiblePrimaryKeyColumns(*leftTable)
 		rightPKCols := visiblePrimaryKeyColumns(*rightTable)
 		if len(leftPKCols) == 0 || len(rightPKCols) == 0 {

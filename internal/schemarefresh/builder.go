@@ -123,6 +123,7 @@ func BuildSchema(ctx context.Context, cfg BuildSchemaConfig) (*BuildSchemaResult
 		}
 		schemafilter.Apply(ctx, dbSchema, filters)
 		filtersPerDB[entry.Name] = filters
+		introspection.MarkInexactKeys(ctx, dbSchema)
 
 		// 3. Type overrides.
 		if err := introspection.ApplyTinyInt1TypeOverrides(dbSchema, cfg.TinyInt1BooleanColumns, cfg.TinyInt1IntColumns); err != nil {

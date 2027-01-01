@@ -1,0 +1,164 @@
+- BoxMarks.box
+- BoxMarksWhere.box
+- Boxes.boxMarks
+- Boxes.kids
+- Boxes.trios
+- BoxesWhere.boxMarks
+- BoxesWhere.kids
+- BoxesWhere.trios
+- Deals.org
+- DealsWhere.org
+- Kids.boxCodeRef
+- Kids.priceCodeRef
+- KidsWhere.boxCodeRef
+- KidsWhere.priceCodeRef
+- Meters implements Node
+- Meters.id
+- Mutation.createMeter
+- Mutation.createPrice
+- Mutation.deleteMeter
+- Mutation.deletePart
+- Mutation.deletePrice
+- Mutation.deletePriceMark
+- Mutation.deleteTrio
+- Mutation.updateMeter
+- Mutation.updatePart
+- Mutation.updatePrice
+- Mutation.updatePriceMark
+- Odds implements Node
+- Odds.id
+- Orgs.parts
+- Orgs.trios
+- Parts implements Node
+- Parts.id
+- PriceMarks implements Node
+- PriceMarks.id
+- PriceMarks.price
+- Prices implements Node
+- Prices.id
+- Prices.priceCodeKids
+- Prices.priceMarks
+- Prices.tags
+- Query.boxMark_by_boxCode_tagId
+- Query.box_by_code
+- Query.meter
+- Query.meter_by_databaseId
+- Query.meters
+- Query.odd
+- Query.odd_by_code
+- Query.odds
+- Query.offer_by_org_price
+- Query.part
+- Query.part_by_orgId_code
+- Query.parts
+- Query.price
+- Query.priceMark
+- Query.priceMark_by_priceCode_tagId
+- Query.priceMarks
+- Query.price_by_code
+- Query.prices
+- Query.searchPricesByEmbVector
+- Query.trio
+- Query.trio_by_boxCode_orgId_tagId
+- Query.trios
+- Sales.org
+- SalesWhere.org
+- Tags.priceMarks
+- Tags.prices
+- Tags.trios
+- TagsWhere.prices
+- Trios implements Node
+- Trios.boxCodeRef
+- Trios.id
+- type BoxesScalarWhere
+- type BoxesWhereToOneRelationFilter
+- type ConnectPriceByNInput
+- type ConnectPriceInput
+- type CreateMeterInput
+- type CreateMeterSuccess
+- type CreatePriceInput
+- type CreatePricePriceCodeKidsNestedInput
+- type CreatePricePriceMarksNestedInput
+- type CreatePricePriceNKidsNestedInput
+- type CreatePriceSuccess
+- type DeleteMeterSuccess
+- type DeletePartSuccess
+- type DeletePriceMarkSuccess
+- type DeletePriceSuccess
+- type DeleteTrioSuccess
+- type KidsScalarWhere
+- type KidsWhereToManyRelationFilter
+- type MetersAggregateFields
+- type MetersAvgFields
+- type MetersConnection
+- type MetersCountDistinctFields
+- type MetersEdge
+- type MetersMaxFields
+- type MetersMinFields
+- type MetersOrderByClauseInput
+- type MetersSumFields
+- type MetersWhere
+- type OddsAggregateFields
+- type OddsAvgFields
+- type OddsConnection
+- type OddsCountDistinctFields
+- type OddsEdge
+- type OddsMaxFields
+- type OddsMinFields
+- type OddsOrderByClauseInput
+- type OddsSumFields
+- type OddsWhere
+- type OffersScalarWhere
+- type OffersWhereToOneRelationFilter
+- type PartsAggregateFields
+- type PartsAvgFields
+- type PartsConnection
+- type PartsCountDistinctFields
+- type PartsEdge
+- type PartsMaxFields
+- type PartsMinFields
+- type PartsOrderByClauseInput
+- type PartsSumFields
+- type PartsWhere
+- type PriceMarksAggregateFields
+- type PriceMarksAvgFields
+- type PriceMarksConnection
+- type PriceMarksCountDistinctFields
+- type PriceMarksEdge
+- type PriceMarksMaxFields
+- type PriceMarksMinFields
+- type PriceMarksOrderByClauseInput
+- type PriceMarksSumFields
+- type PriceMarksWhere
+- type PricesAggregateFields
+- type PricesAvgFields
+- type PricesConnection
+- type PricesCountDistinctFields
+- type PricesEdge
+- type PricesEmbVectorConnection
+- type PricesEmbVectorEdge
+- type PricesMaxFields
+- type PricesMinFields
+- type PricesOrderByClauseInput
+- type PricesSumFields
+- type PricesWhere
+- type PricesWhereToManyRelationFilter
+- type TagsWhereToManyRelationFilter
+- type TriosAggregateFields
+- type TriosAvgFields
+- type TriosConnection
+- type TriosCountDistinctFields
+- type TriosEdge
+- type TriosMaxFields
+- type TriosMinFields
+- type TriosOrderByClauseInput
+- type TriosSumFields
+- type TriosWhere
+- type UpdateMeterSetInput
+- type UpdateMeterSuccess
+- type UpdatePartSetInput
+- type UpdatePartSuccess
+- type UpdatePriceMarkSetInput
+- type UpdatePriceMarkSuccess
+- type UpdatePriceSetInput
+- type UpdatePriceSuccess

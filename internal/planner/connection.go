@@ -2,6 +2,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"tidb-graphql/internal/cursor"
@@ -70,8 +71,8 @@ type connectionWindow struct {
 	before    string
 }
 
-// seekBuilder builds a cursor seek condition from column names, values, and per-column directions.
-type seekBuilder func(colNames []string, values []interface{}, directions []string) sq.Sqlizer
+// seekBuilder builds a cursor seek condition from columns, values, and per-column directions.
+type seekBuilder func(columns []introspection.Column, values []interface{}, directions []string) sq.Sqlizer
 
 // whereBuilder builds a WHERE clause for a table from a filter input map.
 type whereBuilder func(table introspection.Table, whereMap map[string]interface{}) (*WhereClause, error)
@@ -136,11 +137,7 @@ func parseConnectionArgs(
 		if err != nil {
 			return nil, fmt.Errorf("invalid %s cursor: %w", cursorArgName, err)
 		}
-		colNames := make([]string, len(cursorCols))
-		for i, c := range cursorCols {
-			colNames[i] = c.Name
-		}
-		seekCondition = buildSeek(colNames, parsedValues, seekDirections)
+		seekCondition = buildSeek(cursorCols, parsedValues, seekDirections)
 	}
 
 	// Parse WHERE clause
@@ -311,8 +308,8 @@ func PlanManyToManyConnection(
 ) (*ConnectionPlan, error) {
 	options := applyOptions(opts)
 
-	buildSeek := func(colNames []string, values []interface{}, directions []string) sq.Sqlizer {
-		return BuildSeekConditionQualified(targetTable.Name, colNames, values, directions)
+	buildSeek := func(columns []introspection.Column, values []interface{}, directions []string) sq.Sqlizer {
+		return BuildSeekConditionQualified(targetTable.Name, columns, values, directions)
 	}
 	buildWhere := func(table introspection.Table, whereMap map[string]interface{}) (*WhereClause, error) {
 		return BuildWhereClauseQualifiedWithSchema(options.schema, table, table.Name, whereMap)
@@ -615,43 +612,54 @@ func BuildEdgeListAggregateBaseSQL(
 // BuildSeekCondition creates a cursor seek predicate supporting mixed directions.
 // It expands lexicographic seek into disjunction form:
 // (c1 op v1) OR (c1 = v1 AND c2 op v2) OR ...
-func BuildSeekCondition(columns []string, values []interface{}, directions []string) sq.Sqlizer {
+func BuildSeekCondition(columns []introspection.Column, values []interface{}, directions []string) sq.Sqlizer {
 	quoted := make([]string, len(columns))
 	for i, col := range columns {
-		quoted[i] = sqlutil.QuoteIdentifier(col)
+		quoted[i] = sqlutil.QuoteIdentifier(col.Name)
 	}
-	return buildSeekConditionFromQualified(quoted, values, directions)
+	return buildSeekConditionFromQualified(quoted, columns, values, directions)
 }
 
 // BuildSeekConditionQualified creates a cursor seek predicate with qualified columns.
-func BuildSeekConditionQualified(tableAlias string, columns []string, values []interface{}, directions []string) sq.Sqlizer {
+func BuildSeekConditionQualified(tableAlias string, columns []introspection.Column, values []interface{}, directions []string) sq.Sqlizer {
 	qualified := make([]string, len(columns))
 	quotedAlias := sqlutil.QuoteIdentifier(tableAlias)
 	for i, col := range columns {
-		qualified[i] = fmt.Sprintf("%s.%s", quotedAlias, sqlutil.QuoteIdentifier(col))
+		qualified[i] = fmt.Sprintf("%s.%s", quotedAlias, sqlutil.QuoteIdentifier(col.Name))
 	}
-	return buildSeekConditionFromQualified(qualified, values, directions)
+	return buildSeekConditionFromQualified(qualified, columns, values, directions)
 }
 
 // buildSeekConditionFromQualified is the core seek predicate implementation.
-// columns must be pre-formatted SQL identifiers (optionally table-qualified).
-func buildSeekConditionFromQualified(columns []string, values []interface{}, directions []string) sq.Sqlizer {
+// names must be pre-formatted SQL identifiers (optionally table-qualified) for columns. A null sorts before every value.
+func buildSeekConditionFromQualified(names []string, columns []introspection.Column, values []interface{}, directions []string) sq.Sqlizer {
 	if len(columns) == 0 || len(values) != len(columns) || len(directions) != len(columns) {
 		return sq.Expr("1 = 0")
 	}
 
-	terms := make([]string, 0, len(columns))
-	args := make([]interface{}, 0, len(columns)*2)
-	for i := range columns {
-		var predicates []string
-		for j := 0; j < i; j++ {
-			predicates = append(predicates, fmt.Sprintf("%s = ?", columns[j]))
-			args = append(args, values[j])
+	var terms, equal []string
+	var args, equalArgs []interface{}
+	add := func(condition string, conditionArgs ...interface{}) {
+		terms = append(terms, "("+strings.Join(append(slices.Clone(equal), condition), " AND ")+")")
+		args = append(append(args, equalArgs...), conditionArgs...)
+	}
+	for i, name := range names {
+		descending := strings.EqualFold(directions[i], "DESC")
+		if values[i] == nil {
+			if !descending {
+				add(name + " IS NOT NULL")
+			}
+			equal = append(equal, name+" IS NULL")
+			continue
 		}
-		op := directionOp(directions[i])
-		predicates = append(predicates, fmt.Sprintf("%s %s ?", columns[i], op))
-		args = append(args, values[i])
-		terms = append(terms, "("+strings.Join(predicates, " AND ")+")")
+		add(fmt.Sprintf("%s %s ?", name, directionOp(directions[i])), values[i])
+		if descending && columns[i].IsNullable {
+			add(name + " IS NULL")
+		}
+		equal, equalArgs = append(equal, name+" = ?"), append(equalArgs, values[i])
+	}
+	if len(terms) == 0 {
+		return sq.Expr("1 = 0")
 	}
 	return sq.Expr("("+strings.Join(terms, " OR ")+")", args...)
 }

@@ -47,10 +47,12 @@ type Column struct {
 
 // Index represents a database index with ordered columns.
 type Index struct {
-	Name    string
-	Unique  bool
-	Type    string
-	Columns []string
+	Name   string
+	Unique bool
+	// UnusableKey is set if a unique index has a FLOAT or DOUBLE column. It can't identify a row, but is still an index. See IsLookupKey.
+	UnusableKey bool
+	Type        string
+	Columns     []string
 	// IsVectorSearchCapable marks indexes confirmed as vector indexes via
 	// INFORMATION_SCHEMA.TIFLASH_INDEXES (INDEX_KIND='Vector').
 	//
@@ -61,6 +63,11 @@ type Index struct {
 	IsVectorSearchCapable bool
 }
 
+// IsLookupKey reports whether the index identifies a row, other than as the primary key.
+func (idx Index) IsLookupKey() bool {
+	return idx.Unique && !idx.UnusableKey && idx.Name != "PRIMARY"
+}
+
 // ForeignKey represents a foreign key constraint on a column
 type ForeignKey struct {
 	ColumnName         string // e.g., "volume_id"
@@ -69,7 +76,7 @@ type ForeignKey struct {
 	ReferencedDatabase string // e.g., "other_db"; empty means same database
 	ConstraintName     string // e.g., "books_ibfk_1"
 	OrdinalPosition    int    // Column position within the FK constraint
-	UnusableKey        bool   // Another column of the constraint is hidden, so it can't be used
+	UnusableKey        bool   // The constraint can't be used: another column is hidden, or one is a FLOAT or DOUBLE
 }
 
 // Relationship represents either direction of a FK relationship
@@ -96,8 +103,8 @@ type Relationship struct {
 	// JunctionTableKey is the fully-qualified key for the junction table. Set alongside JunctionTable.
 	JunctionTableKey tablekey.TableKey
 	GraphQLFieldName string // e.g., "volume" or "books" or "departmentEmployees"
-	// UnusableKey is set if a key of the relationship has a hidden column. The relationship only keeps its name, so that no other
-	// relationship gets it, and is dropped once all fields are named.
+	// UnusableKey is set if a key of the relationship has a hidden column, or a FLOAT or DOUBLE. The relationship only keeps its name, so
+	// that no other relationship gets it, and is dropped once all fields are named.
 	UnusableKey bool
 }
 
@@ -155,7 +162,8 @@ type Table struct {
 	ForeignKeys           []ForeignKey
 	Relationships         []Relationship
 	Indexes               []Index
-	// UnusableKey is set if some columns of the primary key are hidden. The others don't identify a row, so PrimaryKeyColumns returns none.
+	// UnusableKey is set if the primary key doesn't identify a row, because some of its columns are hidden, or one is a FLOAT or DOUBLE.
+	// PrimaryKeyColumns returns none then.
 	UnusableKey bool
 }
 

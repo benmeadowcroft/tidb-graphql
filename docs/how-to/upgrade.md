@@ -2,6 +2,23 @@
 
 Goal: know what to change before you upgrade. The [changelog](../../CHANGELOG.md) lists every change.
 
+## To 0.15
+
+Primary keys, unique indexes and foreign keys with a `FLOAT` or `DOUBLE` column are no longer used. Tables with such a primary key lose their `id`, list and mutations, and relationships through such a foreign key are left out.
+
+| Your tables | What to do |
+|---|---|
+| A primary key with a `FLOAT` or `DOUBLE` column | Give the table another primary key, such as an integer, and keep the number as an ordinary column |
+| A foreign key with such a column | Refer to the new key instead |
+| A unique index with such a column | Look the row up by another unique column, or with a filter on a list |
+
+The server logs a warning for each key that it no longer uses. See [keys with a `FLOAT` or `DOUBLE`](../reference/graphql-schema.md#keys-with-a-float-or-double).
+
+Clients can notice two other changes:
+
+- Lists in descending order of a column that can be null now have the rows with null too, at the end.
+- Restart paging from the first page if you order by a column that can be null, or by a `FLOAT`. An old cursor can be refused, or continue from the wrong row.
+
 ## To 0.14
 
 The server no longer starts with some settings that weren't secure. It logs what to change and stops.

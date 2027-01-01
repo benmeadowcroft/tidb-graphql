@@ -91,6 +91,19 @@ The schema includes a `node(id: ID!): Node` query that resolves any object by it
 Primary key columns named `id` are renamed to `databaseId` in the GraphQL schema to avoid
 conflict with the Node `id` field.
 
+### Keys with a `FLOAT` or `DOUBLE`
+
+A floating-point number doesn't identify a row reliably, so a key that has a `FLOAT` or `DOUBLE` column isn't used. `REAL` is one too.
+
+- **Primary key:** the table counts as one without a primary key. What that leaves out, and what stays, is the same as for [keys with hidden columns](schema-filters.md#keys-with-hidden-columns).
+- **Unique index:** there is no lookup by it, and no connecting through it.
+- **Foreign key:** its relationships are left out. A create then needs the values of its required columns, unless another connect can fill them in.
+
+You can still read, write, filter, aggregate and sort by these columns as far as their table allows it. The server logs a warning for each key that it doesn't use for this reason.
+To use the table in full, give it another primary key, such as an integer, and keep the number as an ordinary column. For exact numbers, use `DECIMAL`.
+
+### ID format
+
 Global IDs are base64-encoded JSON arrays of the form `["TypeName", pk1, pk2, ...]`.
 A `tinyint(1)` key shown as `Boolean` is written as `false` for 0, `true` for 1, and its number for any other value.
 A `bit` key is written as its number.
@@ -142,6 +155,9 @@ Each connection provides:
 Connections support forward (`first`/`after`) and backward (`last`/`before`) pagination and use stable ordering based on indexed columns (default PK ASC).
 `pageInfo` uses lightweight semantics: forward mode sets `hasPreviousPage` when `after` is provided; backward mode sets `hasNextPage` when `before` is provided.
 For relationship connections, only forward first-page requests (no `after`, `before`, or `last`) are batched across parents to avoid N+1 lookups; cursor/backward pages run per-parent seek queries.
+Null sorts before every value: rows with null come first in ascending order and last in descending order.
+Paging by a `FLOAT` of 1e15 or more, or 1e-15 or less, ignoring the sign, only works if the value has at most 6 digits. With more, a page can repeat or skip rows.
+In v0.14.2 and earlier, cursors of a column with nulls or a `FLOAT` could continue from the wrong row. After the upgrade, restart paging from the first page if you order by such a column.
 Cursor compatibility note: cursors encode the active `orderBy` columns and per-column directions. Changing `orderBy` invalidates existing cursors.
 
 #### Aggregate fields

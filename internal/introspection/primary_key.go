@@ -15,7 +15,7 @@ func PrimaryKeyColumn(table Table) *Column {
 }
 
 // PrimaryKeyColumns returns all primary key columns for a table in column order.
-// Returns an empty slice if the table has no primary key, or one with a hidden column.
+// Returns an empty slice if the table has no primary key, or one that can't be used.
 func PrimaryKeyColumns(table Table) []Column {
 	if table.UnusableKey {
 		return nil
@@ -23,7 +23,7 @@ func PrimaryKeyColumns(table Table) []Column {
 	return visiblePrimaryKeyColumns(table)
 }
 
-// visiblePrimaryKeyColumns also returns the columns that are left of a key with a hidden column. Use it only for naming.
+// visiblePrimaryKeyColumns also returns the columns of a key that can't be used. Use it only for naming.
 func visiblePrimaryKeyColumns(table Table) []Column {
 	var cols []Column
 	for _, col := range table.Columns {

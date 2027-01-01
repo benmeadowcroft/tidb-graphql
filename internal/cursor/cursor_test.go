@@ -1,11 +1,20 @@
 package cursor
 
 import (
+	"encoding/base64"
 	"testing"
 	"time"
 
 	"tidb-graphql/internal/introspection"
 )
+
+func texts(values ...string) []*string {
+	out := make([]*string, len(values))
+	for i := range values {
+		out[i] = &values[i]
+	}
+	return out
+}
 
 func TestEncodeDecode_Roundtrip(t *testing.T) {
 	tests := []struct {
@@ -118,7 +127,7 @@ func TestParseCursorValues(t *testing.T) {
 		{Name: "name", DataType: "varchar"},
 	}
 
-	values, err := ParseCursorValues([]string{"42", "Alice"}, cols)
+	values, err := ParseCursorValues(texts("42", "Alice"), cols)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -137,7 +146,7 @@ func TestParseCursorValues_CountMismatch(t *testing.T) {
 	cols := []introspection.Column{
 		{Name: "id", DataType: "int"},
 	}
-	_, err := ParseCursorValues([]string{"1", "2"}, cols)
+	_, err := ParseCursorValues(texts("1", "2"), cols)
 	if err == nil {
 		t.Fatal("expected count mismatch error")
 	}
@@ -147,7 +156,7 @@ func TestParseCursorValues_DateColumn(t *testing.T) {
 	cols := []introspection.Column{
 		{Name: "created_at", DataType: "datetime"},
 	}
-	values, err := ParseCursorValues([]string{"2024-01-15T10:30:00Z"}, cols)
+	values, err := ParseCursorValues(texts("2024-01-15T10:30:00Z"), cols)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -187,7 +196,7 @@ func TestParseVectorCursorValues(t *testing.T) {
 		{Name: "id", DataType: "bigint", IsPrimaryKey: true},
 	}
 
-	distance, pkValues, err := ParseVectorCursorValues([]string{"0.42", "7"}, pkCols)
+	distance, pkValues, err := ParseVectorCursorValues(texts("0.42", "7"), pkCols)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -204,13 +213,13 @@ func TestParseVectorCursorValues_Errors(t *testing.T) {
 		{Name: "id", DataType: "bigint", IsPrimaryKey: true},
 	}
 
-	if _, _, err := ParseVectorCursorValues([]string{"0.5"}, pkCols); err == nil {
+	if _, _, err := ParseVectorCursorValues(texts("0.5"), pkCols); err == nil {
 		t.Fatal("expected count mismatch error")
 	}
-	if _, _, err := ParseVectorCursorValues([]string{"nan", "1"}, pkCols); err == nil {
+	if _, _, err := ParseVectorCursorValues(texts("nan", "1"), pkCols); err == nil {
 		t.Fatal("expected invalid distance error")
 	}
-	if _, _, err := ParseVectorCursorValues([]string{"0.5", "bad-int"}, pkCols); err == nil {
+	if _, _, err := ParseVectorCursorValues(texts("0.5", "bad-int"), pkCols); err == nil {
 		t.Fatal("expected invalid PK error")
 	}
 }
@@ -228,8 +237,8 @@ func TestEncodeValueRoundTrip(t *testing.T) {
 		{bit, uint64(1), "unsigned:1", int64(1)}, {bit, uint64(49), "unsigned:49", int64(49)},
 	} {
 		_, _, _, values, err := DecodeCursor(EncodeCursor("Row", "code", []string{"ASC"}, EncodeValue(tc.col, tc.stored)))
-		if err != nil || len(values) != 1 || values[0] != tc.text {
-			t.Fatalf("%v: got %q, %v, want %q", tc.stored, values, err, tc.text)
+		if err != nil || len(values) != 1 || values[0] == nil || *values[0] != tc.text {
+			t.Fatalf("%v: got %v, %v, want %q", tc.stored, values, err, tc.text)
 		}
 		parsed, err := ParseCursorValues(values, []introspection.Column{tc.col})
 		if err != nil || parsed[0] != tc.parsed {
@@ -237,11 +246,11 @@ func TestEncodeValueRoundTrip(t *testing.T) {
 		}
 	}
 	for _, old := range []string{"1", "\x00", ""} {
-		if _, err := ParseCursorValues([]string{old}, []introspection.Column{bit}); err == nil {
+		if _, err := ParseCursorValues(texts(old), []introspection.Column{bit}); err == nil {
 			t.Errorf("the old BIT cursor value %q was accepted", old)
 		}
 	}
-	if _, err := ParseCursorValues([]string{"unsigned:1"}, []introspection.Column{boolean}); err == nil {
+	if _, err := ParseCursorValues(texts("unsigned:1"), []introspection.Column{boolean}); err == nil {
 		t.Error("the BIT form was accepted for another type")
 	}
 }
@@ -261,13 +270,59 @@ func TestParseCursorValues_Enum(t *testing.T) {
 		{unread, "z", "z"}, {set, "a", "a"},
 		{backslash, "ab", "ab"}, {backslash, "c", "c"},
 	} {
-		values, err := ParseCursorValues([]string{tc.value}, []introspection.Column{tc.col})
+		values, err := ParseCursorValues(texts(tc.value), []introspection.Column{tc.col})
 		if err != nil || values[0] != tc.want {
 			t.Errorf("%s %q: got %#v, %v, want %#v", tc.col.DataType, tc.value, values, err, tc.want)
 		}
-		_, values, err = ParseVectorCursorValues([]string{"0.5", tc.value}, []introspection.Column{tc.col})
+		_, values, err = ParseVectorCursorValues(texts("0.5", tc.value), []introspection.Column{tc.col})
 		if err != nil || values[0] != tc.want {
 			t.Errorf("vector, %s %q: got %#v, %v, want %#v", tc.col.DataType, tc.value, values, err, tc.want)
+		}
+	}
+}
+
+func TestCursorNulls(t *testing.T) {
+	nullable := introspection.Column{Name: "a", DataType: "varchar", IsNullable: true}
+	required := introspection.Column{Name: "id", DataType: "int"}
+	encoded := EncodeCursor("Row", "a_id", []string{"ASC", "ASC"}, EncodeValue(nullable, nil), EncodeValue(required, int64(7)))
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if want := `{"v":2,"t":"Row","k":"a_id","d":["ASC","ASC"],"vals":[null,"7"]}`; err != nil || string(data) != want {
+		t.Fatalf("got %s, %v, want %s", data, err, want)
+	}
+	_, _, _, values, err := DecodeCursor(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseCursorValues(values, []introspection.Column{nullable, required})
+	if err != nil || parsed[0] != nil || parsed[1] != int64(7) {
+		t.Errorf("got %v, %v", parsed, err)
+	}
+	// The text that cursors had for a null up to v0.14.2 is still text.
+	parsed, err = ParseCursorValues(texts("<nil>"), []introspection.Column{nullable})
+	if err != nil || parsed[0] != "<nil>" {
+		t.Errorf("got %v, %v", parsed, err)
+	}
+	if _, err := ParseCursorValues([]*string{nil}, []introspection.Column{required}); err == nil {
+		t.Error("a null was accepted for a column that can't be null")
+	}
+	for _, values := range [][]*string{{nil, texts("7")[0]}, {texts("0.5")[0], nil}} {
+		if _, _, err := ParseVectorCursorValues(values, []introspection.Column{nullable}); err == nil {
+			t.Error("a null was accepted in a vector cursor")
+		}
+	}
+}
+
+func TestParseCursorValues_Float(t *testing.T) {
+	for _, tc := range []struct {
+		typ, value string
+		want       any
+	}{
+		{"FLOAT", "0.1", float64(float32(0.1))}, {"float", "16777217", float64(16777216)}, {"float", "-0", 0.0},
+		{"float", "1e39", nil}, {"float", "nan", nil}, {"float", "inf", nil}, {"float", "x", nil}, {"double", "0.1", 0.1},
+	} {
+		values, err := ParseCursorValues(texts(tc.value), []introspection.Column{{Name: "code", DataType: tc.typ}})
+		if (err != nil) != (tc.want == nil) || err == nil && values[0] != tc.want {
+			t.Errorf("%s %s: got %v, %v, want %v", tc.typ, tc.value, values, err, tc.want)
 		}
 	}
 }

@@ -131,8 +131,8 @@ func TestEnumCompatibility(t *testing.T) {
 	}
 }
 
-// TestEnumWithoutLabel has values that have no position: null, and the empty value that TiDB stores for invalid input. Paging by a column
-// with nulls doesn't work yet for any type. An enum must do the same whatever the order of its labels.
+// TestEnumWithoutLabel has values that have no position: null, and the empty value that TiDB stores for invalid input. They
+// sort before the labels, whatever the order of those is.
 func TestEnumWithoutLabel(t *testing.T) {
 	requireIntegrationEnv(t)
 	for _, labels := range []string{"'a','m','z'", "'z','a','m'"} {
@@ -157,7 +157,7 @@ func TestEnumWithoutLabel(t *testing.T) {
 				expected        []int
 			}{
 				{"empties", "ASC", []int{10, 20, 30, 40, 50}}, {"empties", "DESC", []int{50, 40, 30, 10, 20}},
-				{"nullables", "ASC", []int{10, 30, 40, 50}}, {"nullables", "DESC", []int{50, 40, 30}},
+				{"nullables", "ASC", []int{10, 20, 30, 40, 50}}, {"nullables", "DESC", []int{50, 40, 30, 10, 20}},
 			} {
 				assert.Equal(t, tc.expected, s.pageLabels(t, tc.list, "first", "after", ",orderBy:{code:"+tc.direction+"}", 5), "%s %s", tc.list, tc.direction)
 			}

@@ -1,0 +1,109 @@
+- BoxMarks.box
+- BoxMarksWhere.box
+- Boxes.boxMarks
+- Boxes.kids
+- BoxesWhere.boxMarks
+- BoxesWhere.kids
+- ConnectPriceInput.id
+- CreateBoxInput.boxMarksCreate
+- CreateBoxInput.kidsCreate
+- CreateBoxMarkInput.boxConnect
+- CreateKidInput.boxCodeRefConnect
+- CreateKidInput.priceCodeRefConnect
+- CreateTagBoxMarksNestedInput.boxConnect
+- Kids.boxCodeRef
+- Kids.priceCodeRef
+- KidsWhere.boxCodeRef
+- KidsWhere.priceCodeRef
+- Meters implements Node
+- Meters.id
+- Mutation.createMeter
+- Mutation.createOdd
+- Mutation.createPrice
+- Mutation.deleteMeter
+- Mutation.deleteOdd
+- Mutation.deletePrice
+- Mutation.updateMeter
+- Mutation.updateOdd
+- Mutation.updatePrice
+- Odds implements Node
+- Odds.id
+- PriceTags.priceCodeRef
+- Prices implements Node
+- Prices.id
+- Prices.priceCodeKids
+- Query.boxMark_by_boxCode_tagId
+- Query.box_by_code
+- Query.meter
+- Query.meter_by_databaseId
+- Query.meters
+- Query.odd
+- Query.odd_by_code
+- Query.odds
+- Query.price
+- Query.price_by_code
+- Query.prices
+- Query.searchPricesByEmbVector
+- type BoxesScalarWhere
+- type BoxesWhereToOneRelationFilter
+- type ConnectBoxByCodeInput
+- type ConnectBoxByNInput
+- type ConnectBoxInput
+- type CreateBoxBoxMarksNestedInput
+- type CreateBoxKidsNestedInput
+- type CreateMeterInput
+- type CreateMeterSuccess
+- type CreateOddInput
+- type CreateOddSuccess
+- type CreatePriceInput
+- type CreatePricePriceCodeKidsNestedInput
+- type CreatePricePriceNKidsNestedInput
+- type CreatePriceSuccess
+- type DeleteMeterSuccess
+- type DeleteOddSuccess
+- type DeletePriceSuccess
+- type KidsScalarWhere
+- type KidsWhereToManyRelationFilter
+- type MetersAggregateFields
+- type MetersAvgFields
+- type MetersConnection
+- type MetersCountDistinctFields
+- type MetersEdge
+- type MetersMaxFields
+- type MetersMinFields
+- type MetersOrderByClauseInput
+- type MetersSumFields
+- type MetersWhere
+- type OddsAggregateFields
+- type OddsAvgFields
+- type OddsConnection
+- type OddsCountDistinctFields
+- type OddsEdge
+- type OddsMaxFields
+- type OddsMinFields
+- type OddsOrderByClauseInput
+- type OddsSumFields
+- type OddsWhere
+- type PriceTagsScalarWhere
+- type PriceTagsWhereToManyRelationFilter
+- type PricesAggregateFields
+- type PricesAvgFields
+- type PricesConnection
+- type PricesCountDistinctFields
+- type PricesEdge
+- type PricesEmbVectorConnection
+- type PricesEmbVectorEdge
+- type PricesMaxFields
+- type PricesMinFields
+- type PricesOrderByClauseInput
+- type PricesSumFields
+- type PricesWhere
+- type UpdateMeterSetInput
+- type UpdateMeterSuccess
+- type UpdateOddSetInput
+- type UpdateOddSuccess
+- type UpdatePriceSetInput
+- type UpdatePriceSuccess
+~ CreateBoxMarkInput.boxCode: Float -> Float!
+~ CreateKidInput.boxCode: Float -> Float!
+~ CreateTagBoxMarksNestedInput.boxCode: Float -> Float!

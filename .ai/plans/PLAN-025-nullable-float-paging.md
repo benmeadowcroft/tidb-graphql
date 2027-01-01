@@ -3,7 +3,7 @@
 Status: Draft
 Owner: Claude
 Risk: High (public GraphQL API: which fields a table gets, cursors, and which rows a page returns; the SQL condition for a page)
-Last updated: 2026-12-31 (UTC)
+Last updated: 2027-01-01 (UTC)
 
 ## Objective
 
@@ -26,7 +26,7 @@ Ben asked for both in one change, for release 0.15.0.
 
 ## What happens today
 
-Run on `0c7cfd8`, which has the same code as 0.14.1. Paging was run on TiDB v8.5.5 and v8.5.8, the rest on v8.5.8, all with prepared and interpolated parameters.
+Run on `0c7cfd8`, which has the same code as 0.14.1. Paging was run on TiDB v8.5.5 and v8.5.8, the rest on v8.5.8, all with prepared and interpolated parameters. Repeated on 0.14.2, with the same results.
 
 | Case | Result |
 |---|---|
@@ -58,21 +58,26 @@ There are three causes:
 
 **3. A `FLOAT` value in a cursor is rounded to 32 bits** when it is read, so that it equals the stored value. `DOUBLE` doesn't change.
 
-**4. `FLOAT` and `DOUBLE` aren't used as keys.** A new function in `internal/introspection` marks each primary key, unique index and foreign key that has such a column, also as one part of several. `BuildSchema` calls it for each database, right after reading the schema and before the filters, so that a hidden column still counts. It goes by the database type, so it covers `REAL`, `UNSIGNED` and declared decimals. `DECIMAL` is exact and isn't affected. TiDB only allows the same type on both sides of a foreign key, so looking at the referencing column is enough.
+**4. `FLOAT` and `DOUBLE` aren't used as keys.** 0.14.2 added a mark, `UnusableKey`, for keys with a hidden column (PLAN-026). This change sets the same mark for another reason. A new function in `internal/introspection` marks each primary key, unique index and foreign key with such a column, also as one part of several. It goes by the database type, so it covers `REAL`, `UNSIGNED` and declared decimals. `DECIMAL` is exact and isn't affected. TiDB only allows the same type on both sides of a foreign key, so looking at the referencing column is enough.
 
-- **Primary key:** `PrimaryKeyColumns` returns nothing for the table, so the rest of the server treats it as a table without a primary key.
-- **Unique index:** no lookup or connect uses it. It still counts as an index for `orderBy`.
-- **Foreign key:** no relationship uses it, in either direction, also through a junction table. These relationships are still built and named, and are dropped at the end of `ApplyWithNamespaces` in `internal/schemanaming`. Otherwise another relationship that wants the same name would take it over. The same goes for many-to-many and edge lists of a table with a marked primary key.
+`BuildSchema` calls it for each database right after the filters, before junction tables are classified and relationships are built. It doesn't have to run earlier: a key with a hidden column is already marked by the filters, and one that is hidden completely is already gone.
 
-The keys are marked and not removed, because finding junction tables and naming fields depend on them. A junction table stays one, hidden or not, and no other field gets a new name. Each mark logs a warning when the schema is built, with the table and the key.
+- **Primary key:** nothing else to do. `PrimaryKeyColumns` returns nothing for a marked table. Its lookup, list and vector searches keep their names from other tables, and no other column gets the name `id`.
+- **Foreign key:** nothing else to do. Its relationships, also through a junction table, are built, named and then dropped. So no other relationship takes over a name, and junction tables stay what they are.
+- **Unique index:** `Index` gets the mark too. The four places that offer or read lookups and connects skip a marked index. It still counts as an index for `orderBy` and filters, and for recognizing junction tables. Nothing else takes the name of a lookup that goes: only vector searches look for a free name, and theirs never contains `_by_`.
+
+Each key gives one warning when the schema is built, with the database, the table and the key, as in PLAN-026. A key that the filters already marked gives no second one.
 
 **What a table with such a primary key loses:** its root list and aggregates, `id`, `node`, lookups by key, vector search, and create, update and delete. Lists of its rows on other tables go too, so do many-to-many lists to and from it, and so does connecting to it by `id`.
 
-**What it keeps:** its columns with their names, and lookups by, connecting through, and single-row relationships through its other unique columns. Its rows can still be added as nested rows in a create on a parent table, where that is possible today. That needs no `id`.
+**What it keeps:** its columns with their names, and lookups by, connecting through, and single-row relationships through its other unique columns. Its rows can still be added as nested rows in a create on a parent table, where that is possible today. That needs no `id`. A column called `id` that isn't part of the key isn't offered, as today, because the node ID has that name.
 
 **What other tables lose:** `…_by_…` lookups and connects through a unique `FLOAT` or `DOUBLE` column, and relationships through a foreign key of that type. Where a connect could fill in a required column of that type, the column itself has to be given now. The columns can still be read, written, filtered, aggregated and sorted.
 
-A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters. One exception exists today and stays: if two junction tables want the same field name, which one gets it can differ between builds.
+A table can lose every way to reach it. If all tables do, the API only has the placeholder field `_schema`, as for a database without any primary keys. Apart from that, nothing is added to the API or renamed, with or without filters. There are two kinds of exceptions:
+
+- The two rare ones from PLAN-026 (its point 5), which can now also happen without filters: a key column `databaseId` that was hidden behind a relationship, and a namespace called `node` if no table has a key left. Old queries for them fail validation.
+- If two junction tables want the same field name, which one gets it can differ between builds. That exists today and stays.
 
 **Cost,** measured earlier with the same page condition on v8.5.8 with TiKV, for pages of 25 from 50,000 rows of which 10,000 are null. When all columns go in the same direction, a page reads 26 index entries, before and after the change, also after a null. When they don't, such as `c DESC` with the key ascending, today's page reads the rest of the index: 20,000 entries in this case, and 30,000 with the 10,000 null rows that were missing.
 
@@ -89,7 +94,10 @@ A table can lose every way to reach it. If all tables do, the API only has the p
 
 **The release.** The PR title is `fix!:`, with a `BREAKING CHANGE:` note that says what goes away and what to do: give the table another primary key, such as an integer, and keep the number as an ordinary column. As for 0.14.0, `Release-As: 0.15.0` sets the version.
 
-**For Ben to decide:** relationships through a `FLOAT` or `DOUBLE` foreign key work today for ordinary values, and an existing test covers 1.25 and 2.5. This plan removes them, because a foreign key is a use as a key, and close `FLOAT` values give wrong rows. For `DOUBLE`, no wrong relationship was found. The alternative is to keep them for reading only.
+**For Ben to decide:**
+
+- Relationships through a `FLOAT` or `DOUBLE` foreign key work today for ordinary values, and an existing test covers 1.25 and 2.5. This plan removes them, because a foreign key is a use as a key, and close `FLOAT` values give wrong rows. For `DOUBLE`, no wrong relationship was found. The alternative is to keep them for reading only.
+- The two rare name exceptions above. Ben accepted them for PLAN-026. I suggest the same here: the old queries fail with an error, and reserving the names would make the key column and the namespace unreachable.
 
 ## Rejected options
 
@@ -98,7 +106,8 @@ A table can lose every way to reach it. If all tables do, the API only has the p
 - **Keep the root list of such a table.** Paging needs a key that tells rows apart. With two equal keys, a page can skip a row.
 - **A setting to turn the old behaviour on.** It would keep the wrong deletes, and all the code for them.
 - **Leave out the whole table.** Its other unique columns still work.
-- **Remove the keys from the schema that was read,** instead of marking them. The previous version of this plan. A hidden junction table could become an ordinary one, with new ways to write to it, and a hidden key column was missed.
+- **Remove the keys from the schema that was read,** instead of marking them. A junction table could become an ordinary one, with new ways to write to it.
+- **A mark of its own for these keys,** set before the filters. The previous version of this plan, from before PLAN-026. It would repeat what 0.14.2 does now.
 - **Replace null with a value,** such as `COALESCE(c, …)`. No value is free in every type, and the index can't be used.
 - **Sort by `c IS NULL` first.** It would change where nulls sort, or add a sort column that has no index.
 - **Use `<=>` for equal values.** Shorter, but the greater and smaller cases still need to know about null.
@@ -109,8 +118,8 @@ A table can lose every way to reach it. If all tables do, the API only has the p
 
 1. Add the failing tests.
 2. Points 1 to 3.
-3. Point 4.
-4. In `docs/reference/graphql-schema.md`: which keys aren't used, what such a table loses, and what to do about it. Also where nulls sort, that paging ordered by a nullable or `FLOAT` column should restart from the first page after the upgrade, and the limit for paging by `FLOAT`.
+3. Point 4. The comments on `UnusableKey` also name this reason.
+4. In `docs/reference/graphql-schema.md`: which keys aren't used, what to do about it, and a link to "Keys with hidden columns" in `docs/reference/schema-filters.md`, which lists what such a table loses. Also where nulls sort, that paging ordered by a nullable or `FLOAT` column should restart from the first page after the upgrade, and the limit for paging by `FLOAT`.
 5. Correct what is said about TiFlash and all-zero vectors, in the comment in `buildVectorConnectionSQL` and in point 2 of PLAN-024. TiFlash gives such a vector a `COSINE` distance of 1. It doesn't treat it as matching every condition. The SQL is right and doesn't change.
 
 ## Validation
@@ -119,22 +128,25 @@ A table can lose every way to reach it. If all tables do, the API only has the p
   - Each row once and in the order of the same SQL without paging, for each supported type except `SET`, nullable, with more nulls than a page holds. Ascending and descending, forward and backward, in pages of 1, 2 and 3. `FLOAT` with 1e20 and 1e-20, and `FLOAT` and `DOUBLE` with 0 and -0.
   - Two nullable columns, in all four combinations of direction, in a root, one-to-many, many-to-many and edge list.
   - Fixed cursors from today, without nulls, still work and are still what the server gives. A null for a column that can't be null is refused.
-  - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes and foreign keys (two to one table, and in junction tables with two and three foreign keys). The new schema is compared with a recorded one from today. It may only lose types and fields, or make a column required as described above. The same with the key columns hidden by a filter, and with writes to some tables and columns denied.
-  - Two relationships that want the same field name, one of them through such a key: the other keeps the name that it has today, and its data. Comparing schemas doesn't show a mix-up here, so the rows are checked. For a single-row, a one-to-many and a many-to-many relationship.
+  - For `FLOAT`, `DOUBLE`, `REAL`, `FLOAT(9,2)` and `DOUBLE UNSIGNED`: a database with such primary keys (one column, one of several, and named `id`), unique indexes and foreign keys (two to one table, and in junction tables with two and three foreign keys). The new schema is compared with a recorded one from today. It may only lose types and fields, or make a column required as described above. The same with part of these keys hidden by a filter, with whole keys hidden, and with writes to some tables and columns denied. A key that is hidden completely loses nothing more.
+  - Two relationships that want the same field name, one of them through such a key: the other keeps the name that it has today, and its data. Comparing schemas doesn't show a mix-up here, so the rows are checked. For a single-row, a one-to-many and a many-to-many relationship, and for a foreign key to another database.
   - A database in which every table has such a key still starts.
+  - A marked table with another column called `id` doesn't offer it. The two rare name exceptions give a validation error for old queries.
   - In the database with all these keys: an old `id` gets an error, lookups and connects by another unique column work, nested rows can be added, and other tables can still write, filter and sort such columns.
-  - The warnings name the table and columns.
+  - One warning per key, with its attributes, also if a filter hides part of the key.
 - **Unit tests:** the condition for each cell of the table in point 2, with and without a table name, and the order of the parameters. Cursors with nulls, there and back. Point 4 for each kind of key, with a `DECIMAL` key that doesn't change.
 - **Index:** repeat the measurement above with the final code.
 - Deliberate mistakes, one at a time, in each rule of points 1 to 4 make a test fail.
 - Existing tests that change: `TestEnumWithoutLabel` expects today's wrong pages for nulls. `TestBatchKeyTypes` has a `float` and a `double` case that use such keys, which move to the new tests. Unit tests that call the changed functions directly are adapted, with the same expected SQL and values. No other test is edited.
 - `just fmt tidy vet lint test-race` and `just test-integration-local-full` pass.
 
-A throwaway version of this design, outside the repository, was run on both versions:
+A throwaway version of this design, outside the repository, was run on top of 0.14.2 on both versions. Point 4 took one new file, the mark on `Index`, the four places that read it, and one line in `BuildSchema`.
 
 - Paging was right for each type except `SET`, nullable, and for two nullable columns in all four kinds of list.
-- Compared with today's, the schemas for all five types only lost things, or made a column required, in all three filter settings. This was checked by a script. The other behaviour in that database was as described, checked by eye with `FLOAT` and `DOUBLE`.
-- The existing suite was run once, split over the two versions. Only the two tests named above failed. 13 tests that need the full stack were skipped.
+- Compared with 0.14.2, the schemas for all five types only lost things, or made a column required, in four filter settings. This was checked by a script.
+- For competing names, the remaining single-row and one-to-many relationships kept their names and returned the same rows, also to another database. Many-to-many was only compared by schema.
+- The two rare name exceptions happen as described.
+- The existing suite was run completely on each version: 157 passed, 13 skipped, and only the two tests named above failed. The unit tests of the cursor and the page condition don't compile until they are adapted.
 
 ## Reviews
 
@@ -150,6 +162,8 @@ A throwaway version of this design, outside the repository, was run on both vers
   - P2, fixed: a test was described for the wrong database.
 
 - 2026-12-31, Codex, read-only, review of the changes, commit `25b33d8`, file SHA-256 `4ee00ccd…`, base `acf9dba`: ready. It notes that the trial compared schemas but not rows for names that clash, which the planned tests do. One P2, fixed in the text only: the order of junction tables isn't fixed today, so their names aren't either.
+
+- 2027-01-01: PLAN-026 was released in 0.14.2, so this plan now reuses its mark. The branch was rebased, so the commits named above are no longer in it. This version needs a new review.
 
 ## Outcome
 

@@ -43,6 +43,8 @@ type Config struct {
 	CostLimits gqlcost.Limits
 	// Timeout is how long a request can run once its body has been read, or 0 for no limit.
 	Timeout time.Duration
+	// MaxStatements is how many SQL statements a request can run, or 0 for no limit.
+	MaxStatements int
 	// ResponseTimeout is how long sending the answer can take after that, or 0 for no limit. If Timeout is 0, the server's
 	// own deadline applies instead.
 	ResponseTimeout time.Duration
@@ -93,6 +95,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	env, refused := gqlrequest.Decode(w, r, h.MaxBodyBytes)
 	ctx, cancel := withTimeout(ctx, h.Timeout)
 	defer cancel()
+	ctx, stopCounting := dbexec.WithStatementLimit(ctx, h.MaxStatements)
+	defer stopCounting()
 	if h.Timeout > 0 {
 		if err := response.liftDeadline(h.ResponseTimeout); err != nil {
 			h.noDeadline.Do(func() {
@@ -139,7 +143,7 @@ func (h *handler) respond(ctx context.Context, w *responseWriter, snapshot *sche
 		return result
 	}
 	if request.OperationType != ast.OperationTypeMutation {
-		if _, ok := timedOut(ctx); ok {
+		if limitReached(ctx) != nil {
 			w.send(w.cancelled(ctx))
 			return
 		}

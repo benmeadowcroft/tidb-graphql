@@ -52,6 +52,7 @@ server:
   graphql_max_depth: 5
   graphql_max_complexity: 250000
   graphql_max_rows: 100000
+  graphql_max_sql_statements: 1000
   graphql_default_limit: 100
   search:
     vector_require_index: true

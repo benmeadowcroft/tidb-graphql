@@ -84,7 +84,7 @@ func TestBatchQualifiedFilters(t *testing.T) {
 		assert.Contains(t, query.SQL, "INNER JOIN (SELECT -1 AS __pos")
 		assert.Contains(t, query.SQL, "FROM `blog`.`posts`")
 		assert.Contains(t, query.SQL, filter)
-		assert.Equal(t, []any{17, 21, "first", 0, 5}, query.Args)
+		assert.Equal(t, []any{17, 21, "first"}, query.Args)
 
 		count, err := BuildOneToManyCountSQL(table, "owner_id", 17, where)
 		require.NoError(t, err)
@@ -107,7 +107,7 @@ func TestBatchQualifiedFilters(t *testing.T) {
 		assert.Contains(t, query.SQL, "UNION ALL SELECT 0, ?, CAST(? AS SIGNED) UNION ALL SELECT 1, ?, CAST(? AS SIGNED)")
 		assert.Contains(t, query.SQL, "FROM `blog`.`posts`")
 		assert.Contains(t, query.SQL, filter)
-		assert.Equal(t, []any{"ann", 7, "ANN", 9, "first", 2, 7}, query.Args)
+		assert.Equal(t, []any{"ann", 7, "ANN", 9, "first"}, query.Args)
 
 		base, err := BuildEdgeListAggregateBaseSQL(table, keys, input.Tuples[1].Values, where)
 		require.NoError(t, err)

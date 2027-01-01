@@ -78,7 +78,7 @@ The `graphql.execute` span has the status `Error` when the response has errors, 
 
 | `error.type` | Meaning |
 |---|---|
-| A code from the response, such as `BAD_REQUEST`, `QUERY_TOO_LARGE`, `QUERY_LIMIT_EXCEEDED` or `REQUEST_TIMEOUT` | See [request limits](endpoints.md#request-limits), [operation limits](endpoints.md#operation-limits) and [time limit](endpoints.md#time-limit). If several errors have a code, it is the first |
+| A code from the response, such as `BAD_REQUEST`, `QUERY_TOO_LARGE`, `QUERY_LIMIT_EXCEEDED` or `REQUEST_TIMEOUT` | See [request limits](endpoints.md#request-limits), [operation limits](endpoints.md#operation-limits), [statement limit](endpoints.md#statement-limit) and [time limit](endpoints.md#time-limit). If several errors have a code, it is the first |
 | `SYNTAX_ERROR` | The query can't be parsed |
 | `VALIDATION_FAILED` | The query doesn't fit the schema that the role can see |
 | `OPERATION_INVALID` | The operation can't be started, for example because its name is unknown or a variable has the wrong value |

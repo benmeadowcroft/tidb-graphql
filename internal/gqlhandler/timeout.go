@@ -32,24 +32,36 @@ func withTimeout(ctx context.Context, limit time.Duration) (context.Context, con
 	return context.WithTimeoutCause(ctx, limit, timeoutError{limit})
 }
 
-// timedOut reports whether the request reached its own limit. It is false for any other reason that ctx ended.
-func timedOut(ctx context.Context) (timeoutError, bool) {
-	var timeout timeoutError
-	ended := errors.As(context.Cause(ctx), &timeout)
-	return timeout, ended
+// limitReached returns the limit that ended the request: a timeoutError or a dbexec.StatementLimitError. If it reached
+// both, that is the first. It is nil if ctx ended for any other reason.
+func limitReached(ctx context.Context) error {
+	cause := context.Cause(ctx)
+	if timeout, ok := errors.AsType[timeoutError](cause); ok {
+		return timeout
+	}
+	if statements, ok := errors.AsType[dbexec.StatementLimitError](cause); ok {
+		return statements
+	}
+	return nil
 }
 
 // cancelled is the answer to a request whose context ended. There is never partial data.
 func (w *responseWriter) cancelled(ctx context.Context) answer {
-	timeout, ok := timedOut(ctx)
-	if !ok {
+	var message, code string
+	switch limit := limitReached(ctx).(type) {
+	case timeoutError:
+		logging.FromContext(ctx).Warn("request reached graphql_timeout", slog.Duration("limit", limit.limit))
+		message, code = limit.Error(), "REQUEST_TIMEOUT"
+	case dbexec.StatementLimitError:
+		logging.FromContext(ctx).Warn("request reached graphql_max_sql_statements", slog.Int("limit", limit.Limit))
+		message, code = limit.Error(), "QUERY_LIMIT_EXCEEDED"
+	default:
 		return w.withoutData(gqlerrors.FormatErrors(ctx.Err()))
 	}
-	logging.FromContext(ctx).Warn("request reached graphql_timeout", slog.Duration("limit", timeout.limit))
 	return w.withoutData([]gqlerrors.FormattedError{{
-		Message:    timeout.Error(),
+		Message:    message,
 		Locations:  []location.SourceLocation{},
-		Extensions: map[string]any{"code": "REQUEST_TIMEOUT"},
+		Extensions: map[string]any{"code": code},
 	}})
 }
 

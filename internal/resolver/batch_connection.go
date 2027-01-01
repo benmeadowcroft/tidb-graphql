@@ -21,6 +21,7 @@ type batchConnectionPlan struct {
 	orderByKey string
 	cursorCols []introspection.Column
 	first      int
+	mode       planner.PaginationMode
 	relation   string
 }
 
@@ -36,6 +37,7 @@ func (r *Resolver) connectionFromBatch(
 	state *batchState,
 	key string,
 	relation string,
+	table introspection.Table,
 	parentID string,
 	fetch func() (map[string]map[string]interface{}, error),
 ) (result map[string]interface{}, ok bool, err error) {
@@ -73,7 +75,7 @@ func (r *Resolver) connectionFromBatch(
 	if result, ok := connections[parentID]; ok {
 		return result, true, nil
 	}
-	return r.buildConnectionResult(p.Context, nil, nil, false, false), true, nil
+	return r.emptyConnection(p.Context, table), true, nil
 }
 
 // runBatchConnectionChunks executes the shared chunk→scan→group→build loop
@@ -81,9 +83,7 @@ func (r *Resolver) connectionFromBatch(
 // tryBatchEdgeListConnection.
 //
 // chunkFn plans a single chunk into a SQLQuery.
-// perParentFn builds the Count and AggregateBase SQLQuery for one parent;
-//
-//	its argument is whatever value the caller stored in parentValueByKey.
+// totalsFn plans the totals of the same chunk.
 //
 // Returns errBatchSkip if ErrNoPrimaryKey is encountered (caller returns
 // (nil, false, nil)); returns a non-nil map otherwise.
@@ -94,7 +94,7 @@ func runBatchConnectionChunks(
 	chunk []planner.ParentTuple,
 	metrics *observability.GraphQLMetrics,
 	chunkFn func() (planner.SQLQuery, error),
-	perParentFn func(parentID string) (planner.SQLQuery, planner.SQLQuery, error),
+	totalsFn totalsPlan,
 ) (groupedConnections map[string]map[string]interface{}, err error) {
 	outcome := ""
 	ctx, span := startResolverSpan(ctx, "graphql.batch.connection",
@@ -150,29 +150,22 @@ func runBatchConnectionChunks(
 	if err != nil {
 		return nil, err
 	}
+	totals := newBatchTotals(ctx, r.queryExecutorForContext(ctx), bp.table, chunk, totalsFn)
 	for parentID, parentRows := range grouped {
-		hasNext := len(parentRows) > bp.first
-		if hasNext {
-			parentRows = parentRows[:bp.first]
-		}
-
-		countQuery, aggregateBase, err := perParentFn(parentID)
-		if err != nil {
-			return nil, err
-		}
-
 		plan := &planner.ConnectionPlan{
-			Count:         countQuery,
-			AggregateBase: aggregateBase,
 			Table:         bp.table,
 			Columns:       bp.selection,
 			OrderBy:       bp.orderBy,
 			OrderByKey:    bp.orderByKey,
 			CursorColumns: bp.cursorCols,
 			First:         bp.first,
-			Mode:          planner.PaginationModeForward,
+			Mode:          bp.mode,
 		}
-		groupedConnections[parentID] = r.buildConnectionResult(ctx, parentRows, plan, hasNext, false)
+		parentRows, hasNext, hasPrev := shapeConnectionRows(parentRows, plan)
+		connection := r.buildConnectionResult(ctx, parentRows, plan, hasNext, hasPrev)
+		result := connection["__connectionResult"].(*connectionResult)
+		result.totals, result.parentID = totals, parentID
+		groupedConnections[parentID] = connection
 	}
 
 	return groupedConnections, nil

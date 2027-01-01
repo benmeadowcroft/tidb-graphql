@@ -20,6 +20,9 @@ type connectionResult struct {
 	hasPrev  bool
 	executor queryContextExecutor
 	countCtx context.Context
+	totals   *batchTotals         // for a list in a batch, instead of the queries in plan
+	parentID string               // in totals
+	empty    *introspection.Table // the list's table, if it is known to have no rows
 	// totalCount is lazily computed
 	totalCountVal *int
 	totalCountMu  sync.Mutex
@@ -29,6 +32,14 @@ type connectionResult struct {
 }
 
 func (cr *connectionResult) totalCount() (int, error) {
+	if cr.totals != nil {
+		values, err := cr.totals.get(planner.AggregateSelection{}, cr.parentID)
+		if err != nil {
+			return 0, err
+		}
+		count, _ := aggregateCountAsInt(values["count"])
+		return count, nil
+	}
 	cr.totalCountMu.Lock()
 	defer cr.totalCountMu.Unlock()
 
@@ -62,7 +73,13 @@ func (cr *connectionResult) totalCount() (int, error) {
 }
 
 func (cr *connectionResult) aggregate(selection planner.AggregateSelection) (map[string]interface{}, error) {
+	if cr.totals != nil {
+		return cr.totals.get(selection, cr.parentID)
+	}
 	columns := planner.BuildAggregateColumns(selection)
+	if cr.empty != nil {
+		return emptyAggregate(columns, *cr.empty), nil
+	}
 	cacheKey := aggregateColumnsKey(columns)
 
 	cr.aggregateMu.Lock()
@@ -155,6 +172,24 @@ func aggregateCountAsInt(value interface{}) (int, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// emptyConnection is a connection that is known to have no rows, so its totals need no query.
+func (r *Resolver) emptyConnection(ctx context.Context, table introspection.Table) map[string]interface{} {
+	connection := r.buildConnectionResult(ctx, nil, nil, false, false)
+	connection["__connectionResult"].(*connectionResult).empty = &table
+	return connection
+}
+
+// emptyAggregate is what SQL gives for no rows: counts are 0, and the rest is null.
+func emptyAggregate(columns []planner.AggregateColumn, table introspection.Table) map[string]interface{} {
+	counts := make([]sql.NullInt64, len(columns))
+	for i := range counts {
+		counts[i].Valid = true
+	}
+	result := buildAggregateResult(columns, table, counts, make([]sql.NullFloat64, len(columns)), make([]interface{}, len(columns)))
+	result["count"] = 0
+	return result
 }
 
 // buildConnectionResult constructs the map that connection field resolvers read from.

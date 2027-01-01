@@ -60,7 +60,7 @@ func TestCostIsWhatComesBack(t *testing.T) {
 		{"composite key", fmt.Sprintf(companies, "places(first:2){nodes{row:__typename name}}"), 3 + 9 + 18, 3},
 		{"edge list, then to-one", fmt.Sprintf(companies, "memberships(first:2){nodes{row:__typename roleLevel person{row:__typename name}}}"), 3 + 9 + 18*2, 4},
 		{"to another database and back", fmt.Sprintf(companies, "events(first:2){nodes{row:__typename label company{row:__typename name}}}"), 3 + 9 + 18*2, 4},
-		{"last", fmt.Sprintf(companies, "users(last:2){nodes{row:__typename name}}"), 3 + 9 + 18, 11},
+		{"last", fmt.Sprintf(companies, "users(last:2){nodes{row:__typename name}}"), 3 + 9 + 18, 3},
 		{"different sizes", fmt.Sprintf(companies, "one:users(first:1){nodes{row:__typename}} two:users(first:2){nodes{row:__typename name}}"), 3 + 9 + 9 + 18, 4},
 		{
 			"copies with a variable", "query($n:NonNegativeInt=1)" + fmt.Sprintf(companies, "users(first:$n){nodes{row:__typename name}} ...F users(first:$n){edges{cursor}}") +

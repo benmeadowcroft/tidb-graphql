@@ -621,6 +621,7 @@ func TestConfig_Validate(t *testing.T) {
 		cfg.Server.GraphQLMaxDepth = -1
 		cfg.Server.GraphQLMaxComplexity = -1
 		cfg.Server.GraphQLMaxRows = -1
+		cfg.Server.GraphQLMaxSQLStatements = -1
 		cfg.Server.GraphQLDefaultLimit = -1
 		cfg.Server.Search.VectorMaxTopK = -1
 		result := cfg.Validate()
@@ -628,6 +629,7 @@ func TestConfig_Validate(t *testing.T) {
 		assert.Contains(t, result.Error(), "graphql_max_depth")
 		assert.Contains(t, result.Error(), "graphql_max_complexity")
 		assert.Contains(t, result.Error(), "graphql_max_rows")
+		assert.Contains(t, result.Error(), "graphql_max_sql_statements")
 		assert.Contains(t, result.Error(), "graphql_default_limit")
 		assert.Contains(t, result.Error(), "vector_max_top_k")
 	})
@@ -1083,19 +1085,20 @@ func TestOperationLimitDefaults(t *testing.T) {
 	type all struct {
 		gqlcost.Limits
 		timeout time.Duration
+		sql     int
 	}
-	want := all{gqlcost.DefaultLimits(), 10 * time.Second}
+	want := all{gqlcost.DefaultLimits(), 10 * time.Second, 1000}
 	limits := func(v *viper.Viper) all {
 		var cfg Config
 		require.NoError(t, v.UnmarshalExact(&cfg, viper.DecodeHook(mapstructure.ComposeDecodeHookFunc(
 			mapstructure.StringToTimeDurationHookFunc(), stringToStringSliceHookFunc(",")))))
-		return all{gqlcost.Limits{MaxDepth: cfg.Server.GraphQLMaxDepth, MaxRows: cfg.Server.GraphQLMaxRows, MaxComplexity: cfg.Server.GraphQLMaxComplexity}, cfg.Server.GraphQLTimeout}
+		return all{gqlcost.Limits{MaxDepth: cfg.Server.GraphQLMaxDepth, MaxRows: cfg.Server.GraphQLMaxRows, MaxComplexity: cfg.Server.GraphQLMaxComplexity}, cfg.Server.GraphQLTimeout, cfg.Server.GraphQLMaxSQLStatements}
 	}
 	v := viper.New()
 	setDefaults(v)
 	assert.Equal(t, want, limits(v))
 
-	for _, name := range []string{"graphql_max_depth", "graphql_max_rows", "graphql_max_complexity", "graphql_timeout"} {
+	for _, name := range []string{"graphql_max_depth", "graphql_max_rows", "graphql_max_complexity", "graphql_timeout", "graphql_max_sql_statements"} {
 		t.Setenv("TIGQL_SERVER_"+strings.ToUpper(name), "0")
 	}
 	v.SetEnvPrefix("TIGQL")

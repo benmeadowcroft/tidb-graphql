@@ -2,11 +2,14 @@
 
 The API is intentionally constrained. These constraints are not about limiting features, they are about keeping query performance somewhat predictable.
 
-Two examples:
+Some examples:
 - WHERE clauses must use indexed columns.
 - A query can only ask for so much: its depth, the rows it could return and the fields on them are all limited.
+- A request can only run so many SQL statements.
 
-Those limits are worked out from the whole operation before it runs, using the page size of each list, so a query costs the same however much data there is. They assume every list is full, so the real result is often much smaller. They are on by default and [can be changed](../reference/endpoints.md#operation-limits).
+The limits on what a query asks for are worked out from the whole operation before it runs, using the page size of each list, so a query costs the same however much data there is. They assume every list is full, so the real result is often much smaller. They are on by default and [can be changed](../reference/endpoints.md#operation-limits).
+
+They don't say how much work the database does. Most nested fields are read [for many parents at once](resolver-batching.md), but cursor pages in a nested list, aliases and mutations run statements of their own. The [statement limit](../reference/endpoints.md#statement-limit) covers those while the request runs.
 
 These guardrails keep requests within a reasonable execution envelope, which matters when the GraphQL schema is auto-generated and you cannot audit every query shape ahead of time.
 

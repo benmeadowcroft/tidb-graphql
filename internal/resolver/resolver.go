@@ -931,6 +931,7 @@ func (r *Resolver) makeVectorConnectionResolver(table introspection.Table, vecto
 			}
 			nodes[i] = node
 		}
+		seedBatchRows(p, nodes)
 
 		var startCursor, endCursor interface{}
 		if len(edges) > 0 {
@@ -1015,11 +1016,14 @@ func (r *Resolver) makeOneToManyConnectionResolver(parentTable introspection.Tab
 		pkFieldName := graphQLFieldNameForColumn(parentTable, localColumn)
 		pkValue := source[pkFieldName]
 		if pkValue == nil {
-			return r.buildConnectionResult(p.Context, nil, nil, false, false), nil
+			table, err := r.findRelationshipRemoteTable(rel)
+			if err != nil {
+				return nil, err
+			}
+			return r.emptyConnection(p.Context, table), nil
 		}
 
-		// Batch only for forward first-page connection requests.
-		if shouldBatchForwardConnection(p.Args) {
+		if shouldBatchConnection(p.Args) {
 			if result, ok, err := r.tryBatchOneToManyConnection(p, parentTable, rel, pkValue); ok || err != nil {
 				return result, err
 			}
@@ -1081,11 +1085,14 @@ func (r *Resolver) makeManyToManyConnectionResolver(parentTable introspection.Ta
 		localColumns := rel.EffectiveLocalColumns()
 		pkValues, ok := sourceValuesForColumns(parentTable, source, localColumns)
 		if !ok {
-			return r.buildConnectionResult(p.Context, nil, nil, false, false), nil
+			table, err := r.findRelationshipRemoteTable(rel)
+			if err != nil {
+				return nil, err
+			}
+			return r.emptyConnection(p.Context, table), nil
 		}
 
-		// Batch only for forward first-page connection requests.
-		if shouldBatchForwardConnection(p.Args) {
+		if shouldBatchConnection(p.Args) {
 			if result, ok, err := r.tryBatchManyToManyConnection(p, parentTable, rel, pkValues); ok || err != nil {
 				return result, err
 			}
@@ -1164,11 +1171,14 @@ func (r *Resolver) makeEdgeListConnectionResolver(parentTable introspection.Tabl
 		localColumns := rel.EffectiveLocalColumns()
 		pkValues, ok := sourceValuesForColumns(parentTable, source, localColumns)
 		if !ok {
-			return r.buildConnectionResult(p.Context, nil, nil, false, false), nil
+			table, err := r.findRelationshipJunctionTable(rel)
+			if err != nil {
+				return nil, err
+			}
+			return r.emptyConnection(p.Context, table), nil
 		}
 
-		// Batch only for forward first-page connection requests.
-		if shouldBatchForwardConnection(p.Args) {
+		if shouldBatchConnection(p.Args) {
 			if result, ok, err := r.tryBatchEdgeListConnection(p, parentTable, rel, pkValues); ok || err != nil {
 				return result, err
 			}
@@ -1214,6 +1224,7 @@ func (r *Resolver) makeEdgeListConnectionResolver(parentTable introspection.Tabl
 
 		annotateRowsWithSnapshot(p.Context, results)
 		results, hasNext, hasPrev := shapeConnectionRows(results, plan)
+		seedBatchRows(p, results)
 
 		return r.buildConnectionResult(p.Context, results, plan, hasNext, hasPrev), nil
 	}

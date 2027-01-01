@@ -206,6 +206,7 @@ type ServerConfig struct {
 	GraphQLMaxDepth          int           `mapstructure:"graphql_max_depth"`
 	GraphQLMaxComplexity     int           `mapstructure:"graphql_max_complexity"`
 	GraphQLMaxRows           int           `mapstructure:"graphql_max_rows"`
+	GraphQLMaxSQLStatements  int           `mapstructure:"graphql_max_sql_statements"`
 	GraphQLDefaultLimit      int           `mapstructure:"graphql_default_limit"`
 	GraphQLTimeout           time.Duration `mapstructure:"graphql_timeout"`
 	SchemaRefreshMinInterval time.Duration `mapstructure:"schema_refresh_min_interval"`

@@ -67,7 +67,7 @@ func (db *onesDB) QueryContext(ctx context.Context, statement string, args ...an
 	if db.failReads {
 		return nil, fmt.Errorf("read failed")
 	}
-	return &onesRow{rows: max(db.rows, 1), batch: strings.Contains(statement, "-1 AS __pos")}, nil
+	return &onesRow{rows: max(db.rows, 1), batch: strings.Contains(statement, "-1 AS __pos"), totals: strings.Contains(statement, "GROUP BY")}, nil
 }
 
 func (db *onesDB) ExecContext(ctx context.Context, statement string, args ...any) (sql.Result, error) {
@@ -89,8 +89,9 @@ func (fakeResult) RowsAffected() (int64, error) { return 1, nil }
 
 type onesRow struct {
 	fakeRows
-	batch bool
-	rows  int
+	batch  bool // the last column is the position of a parent
+	totals bool // or the first is
+	rows   int
 }
 
 func (r *onesRow) Next() bool { r.idx++; return r.idx <= r.rows }
@@ -98,7 +99,7 @@ func (r *onesRow) Next() bool { r.idx++; return r.idx <= r.rows }
 func (r *onesRow) Scan(dest ...any) error {
 	for i, d := range dest {
 		value := int64(1)
-		if r.batch && i == len(dest)-1 {
+		if r.batch && (r.totals && i == 0 || !r.totals && i == len(dest)-1) {
 			value = 0
 		}
 		if err := assignScanValue(d, value); err != nil {

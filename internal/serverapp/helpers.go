@@ -573,6 +573,7 @@ func buildGraphQLHandler(cfg *config.Config, logger *logging.Logger, manager *sc
 			MaxComplexity: cfg.Server.GraphQLMaxComplexity,
 		},
 		Timeout:         cfg.Server.GraphQLTimeout,
+		MaxStatements:   cfg.Server.GraphQLMaxSQLStatements,
 		ResponseTimeout: cfg.Server.ResponseTimeout,
 		GraphiQL:        cfg.Server.GraphiQLEnabled,
 	})
@@ -777,6 +778,7 @@ func startServer(cfg *config.Config, logger *logging.Logger, srv *http.Server, s
 			slog.Int("graphql_max_depth", cfg.Server.GraphQLMaxDepth),
 			slog.Int("graphql_max_rows", cfg.Server.GraphQLMaxRows),
 			slog.Duration("graphql_timeout", cfg.Server.GraphQLTimeout),
+			slog.Int("graphql_max_sql_statements", cfg.Server.GraphQLMaxSQLStatements),
 			slog.Int("graphql_max_complexity", cfg.Server.GraphQLMaxComplexity),
 			slog.String("log_level", cfg.Observability.Logging.Level),
 			slog.String("log_format", cfg.Observability.Logging.Format),

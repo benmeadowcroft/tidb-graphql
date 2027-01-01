@@ -46,17 +46,7 @@ func PlanManyToManyBatch(
 		return SQLQuery{}, fmt.Errorf("many-to-many batch remote key mapping width mismatch")
 	}
 
-	quotedTarget := targetTable.SQLFrom()
-	quotedJunction := junctionTable.SQLFrom()
-	joinPredicates := make([]string, len(junctionRemoteFKColumns))
-	for i := range junctionRemoteFKColumns {
-		joinPredicates[i] = fmt.Sprintf(
-			"%s.%s = %s.%s",
-			quotedJunction, sqlutil.QuoteIdentifier(junctionRemoteFKColumns[i]),
-			quotedTarget, sqlutil.QuoteIdentifier(targetPKColumns[i]),
-		)
-	}
-	fromClause := fmt.Sprintf("%s INNER JOIN %s ON %s", quotedTarget, quotedJunction, strings.Join(joinPredicates, " AND "))
+	fromClause := junctionJoin(junctionTable, targetTable, junctionRemoteFKColumns, targetPKColumns)
 	return buildBatchWindowQuery(targetTable, junctionTable, fromClause, columns, junctionLocalFKColumns, input, limit, offset, orderBy, where)
 }
 
@@ -128,9 +118,9 @@ func buildBatchWindowQuery(target, lookup introspection.Table, from string, colu
 		args = append(args, values...)
 	}
 	position := join.alias + "." + join.position
-	query := fmt.Sprintf("SELECT %s, %s FROM (SELECT %s, %s, ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS %s FROM %s%s%s) AS __batch WHERE %s > ? AND %s <= ? ORDER BY %s, %s",
-		outer, join.position, inner, position, position, order, join.rank, from, join.sql, filter, join.rank, join.rank, join.position, join.rank)
-	return SQLQuery{SQL: query, Args: append(args, offset, offset+limit)}, nil
+	query := fmt.Sprintf("SELECT %s, %s FROM (SELECT %s, %s, ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS %s FROM %s%s%s) AS __batch WHERE %s > %d AND %s <= %d ORDER BY %s, %s",
+		outer, join.position, inner, position, position, order, join.rank, from, join.sql, filter, join.rank, offset, join.rank, offset+limit, join.position, join.rank)
+	return SQLQuery{SQL: query, Args: args}, nil
 }
 
 // quotedColumnNames returns the backtick-quoted column identifiers with no table prefix.

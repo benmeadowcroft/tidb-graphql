@@ -117,6 +117,37 @@ For example, this has a depth of 3 (`orders`, `orderItems`, `quantity`). It coul
 
 Queries about the schema itself (`__schema` and `__type`) don't count towards these limits. They have their own, which can't be changed or turned off: twice what the standard introspection query returns for that schema. Its error gives only the limit.
 
+### Statement limit
+
+A request can run `server.graphql_max_sql_statements` SQL statements, which is 1,000 by default. `0` turns the limit off. If a request needs more, the next one doesn't run, and the response is HTTP 200 with no data:
+
+```json
+{
+  "data": null,
+  "errors": [
+    {
+      "message": "the request needs more SQL statements than the limit of 1000 (server.graphql_max_sql_statements)",
+      "locations": [],
+      "extensions": { "code": "QUERY_LIMIT_EXCEEDED" }
+    }
+  ]
+}
+```
+
+- The code is the same as for the [operation limits](#operation-limits), but the status isn't. Those refuse a request with HTTP 422 before anything runs. This one is reached while the request runs, so earlier statements have already run.
+- For a mutation, nothing is saved.
+- Statements that start or end a transaction, set a role or set the time for `@asOf` don't count.
+
+Most queries need a few statements, because a nested list, its `totalCount` and its aggregates are each read [for many parents at once](../explanation/resolver-batching.md). These need more:
+
+| Request | Statements |
+|---|---|
+| A nested list with `after` or `before` | At least one for each parent row |
+| Many root fields that read a table, also the same one with other aliases | At least one for each |
+| A mutation | At least one for each row that it writes, and more to read rows back |
+
+For example, creating one row with 2,000 nested rows is over the default limit. Send such changes in several mutations, or raise the limit.
+
 ### Time limit
 
 A request can run for `server.graphql_timeout`, which is 10 seconds by default, once its body has been read. If it is still running then, the server stops waiting for it, and the response is HTTP 200 with no data:

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/gqlrequest"
 	"tidb-graphql/internal/gqlvalidate"
 
@@ -86,10 +87,16 @@ func (w *responseWriter) invalid(status int, errorType string, errs []gqlerrors.
 }
 
 // result is the answer to a query that was given to graphql-go to run. If it finished without errors, it doesn't matter
-// that its time has run out since.
+// that its time has run out since. Reaching the limit on statements always matters, because one of them didn't run.
 func (w *responseWriter) result(ctx context.Context, result *graphql.Result) answer {
-	if _, ok := timedOut(ctx); ok && result.HasErrors() {
+	switch limitReached(ctx).(type) {
+	case nil:
+	case dbexec.StatementLimitError:
 		return w.cancelled(ctx)
+	default:
+		if result.HasErrors() {
+			return w.cancelled(ctx)
+		}
 	}
 	if ctx.Err() == nil && neverRan(result) {
 		return w.invalid(http.StatusUnprocessableEntity, operationInvalid, result.Errors)

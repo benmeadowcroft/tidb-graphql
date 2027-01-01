@@ -45,7 +45,7 @@ flowchart LR
 
 A batch is named by everything that decides what it returns: the group of parents it is for, the relationship's field name, the arguments, the selected columns and the `@asOf` time. Two fields share a batch only if all of these match, so two links to the same table (such as `author` and `editor`) never share one.
 
-The rows a connection batch returns form a single group named after that batch, which keeps the number of statements down in deep queries. For example, users of companies of regions need three statements, however many regions and companies there are (up to the chunk size below). The extra row fetched to compute `hasNextPage` is not part of the group. Rows of many-to-one fields don't form groups, so relationships below them are not batched. Two root fields always start separate groups.
+The rows a connection batch returns form a single group named after that batch, which keeps the number of statements down in deep queries. For example, users of companies of regions need three statements, however many regions and companies there are (up to the chunk size below). The extra row fetched to compute `hasNextPage` is not part of the group. The rows of many-to-one fields, vector search results and cursor pages form groups too. Two root fields always start separate groups.
 
 A batch has one result for the whole request. If any of its statements fails, nothing it fetched is used, and every field that needed it reports the error with its own path. It is not run again until the next request.
 
@@ -54,9 +54,9 @@ A batch has one result for the whole request. If any of its statements fails, no
 | Relationship shape | Resolver function | Batch helper | Batched when | Planner SQL strategy | Fallback |
 | --- | --- | --- | --- | --- | --- |
 | Many-to-one (object) | `makeManyToOneResolver` | `tryBatchManyToOne` | Parent rows available in batch state | `PlanManyToOneBatch`: join the target to the input keys and return their positions | Per-parent `PlanQuery(...IsManyToOne)` |
-| One-to-many (connection) | `makeOneToManyConnectionResolver` | `tryBatchOneToManyConnection` | **Forward first page only** (`after`, `before`, and `last` absent) and parent rows available | `PlanOneToManyConnectionBatch` fetches `first+1` rows per parent + per-parent count SQL | Per-parent `PlanOneToManyConnection` (used for cursor/backward pages) |
-| Many-to-many (connection) | `makeManyToManyConnectionResolver` | `tryBatchManyToManyConnection` | **Forward first page only** (`after`, `before`, and `last` absent) and parent rows available | `PlanManyToManyConnectionBatch` fetches `first+1` rows per parent + per-parent count SQL | Per-parent `PlanManyToManyConnection` (used for cursor/backward pages) |
-| Edge-list (connection) | `makeEdgeListConnectionResolver` | `tryBatchEdgeListConnection` | **Forward first page only** (`after`, `before`, and `last` absent) and parent rows available | `PlanEdgeListConnectionBatch` fetches `first+1` rows per parent + per-parent count SQL | Per-parent `PlanEdgeListConnection` (used for cursor/backward pages) |
+| One-to-many (connection) | `makeOneToManyConnectionResolver` | `tryBatchOneToManyConnection` | **First or last page** (`after` and `before` absent) and parent rows available | `PlanOneToManyConnectionBatch` fetches one row more than the page per parent; totals are read per chunk | Per-parent `PlanOneToManyConnection` (used for cursor pages) |
+| Many-to-many (connection) | `makeManyToManyConnectionResolver` | `tryBatchManyToManyConnection` | **First or last page** (`after` and `before` absent) and parent rows available | `PlanManyToManyConnectionBatch` fetches one row more than the page per parent; totals are read per chunk | Per-parent `PlanManyToManyConnection` (used for cursor pages) |
+| Edge-list (connection) | `makeEdgeListConnectionResolver` | `tryBatchEdgeListConnection` | **First or last page** (`after` and `before` absent) and parent rows available | `PlanEdgeListConnectionBatch` fetches one row more than the page per parent; totals are read per chunk | Per-parent `PlanEdgeListConnection` (used for cursor pages) |
 
 ## Batch strategies by resolver category
 
@@ -64,13 +64,14 @@ A batch has one result for the whole request. If any of its statements fails, no
 
 Each distinct non-null input tuple gets a position within its chunk. The query joins the lookup table to a derived table of positions and bound keys. TiDB compares the keys using its own comparison rules. An empty first branch supplies the lookup column's collation. Integer and decimal inputs use explicit casts to keep adjacent large values distinct.
 
-For example, a child stored with `ANN` can match parent `ann` under a case-insensitive collation. If two spellings both match one target, each position gets its own result. The resolver removes the position before caching and uses the original inputs for lazy totals. An invalid position fails the entire batch.
+For example, a child stored with `ANN` can match parent `ann` under a case-insensitive collation. If two spellings both match one target, each position gets its own result. The resolver removes the position before caching. An invalid position fails the entire batch.
 
 - `tryBatchManyToOne` returns a single related row per matching input.
-- First-page forward requests are batched by `tryBatchOneToManyConnection`, `tryBatchManyToManyConnection`, and `tryBatchEdgeListConnection`.
-- Cursor pages (`after` or `before` present) and backward windows (`last`) intentionally fall back to per-parent seek queries for correctness and manageable SQL complexity.
-- Batched connection data plans fetch `first + 1` rows per parent to compute `hasNextPage`, then trim to `first`.
-- `totalCount` and `aggregate` remain lazy and filter-aware. Count-only aggregate requests can reuse count behavior, while requested column aggregates run aggregate SQL over the scoped connection dataset.
+- First and last pages (`first` or `last` without a cursor) are batched by `tryBatchOneToManyConnection`, `tryBatchManyToManyConnection`, and `tryBatchEdgeListConnection`.
+- Cursor pages (`after` or `before` present) intentionally fall back to per-parent seek queries for correctness and manageable SQL complexity.
+- Batched connection data plans fetch one row more than the page per parent, to see whether there is another page, and then drop it. A last page is read in the reversed order and turned round.
+- `totalCount` and `aggregate` are lazy. When the first parent asks, `PlanBatchTotals` or `PlanManyToManyBatchTotals` reads them for its whole chunk, grouped by position. `totalCount` and each `aggregate` with other columns take one statement. A parent without matching rows isn't in the result of the batch, so its counts are 0 and the rest is null without a statement.
+- The page, order, filter and columns of a list are prepared once for a group of parents, not for each parent.
 
 ## Fallback and skip conditions
 
@@ -82,17 +83,17 @@ Common skip reasons:
 - missing parent scope key (`missing_parent_key`)
 - missing seeded parent rows (`missing_parent_rows`)
 - planner preconditions not met (for example, required primary key missing for a windowed batch plan)
-- connection cursor requests (`after`/`before`) and backward requests (`last`) on connection resolvers
+- connection cursor requests (`after`/`before`) on connection resolvers
 
-Fallback changes round-trip count, not response correctness.
+Fallback changes round-trip count, not response correctness. The [statement limit](../reference/endpoints.md#statement-limit) bounds it.
 
 ## Performance mechanics
 
-- Parent key lists are chunked by `batchChunkSize` (currently `1000`) to bound the number of input rows in each join.
+- Parent key lists are chunked by `batchChunkSize` (currently `1000`) to bound the number of input rows in each join. Chunks are smaller if the keys and the filter together need more than the 65,535 parameters that TiDB accepts.
 - Query-count intuition:
   - without batching: `users(first: 100)` + nested relationship can trigger ~100 child queries.
   - with batching: the same nested field triggers one query per chunk of distinct parent values (often 1). Fields with different arguments or columns need their own.
-  - connection fields may still run additional per-parent count or aggregate queries if `totalCount` or `aggregate` is requested.
+  - `totalCount` and `aggregate` add one query per chunk each.
 - Batching reduces SQL round trips; it does not reduce returned data volume by itself.
 
 ## Observability
@@ -110,8 +111,7 @@ Metrics include `relation_type` labels (for example `one_to_many`, `many_to_one`
 
 ## Known limits and future work
 
-- Connection batching is intentionally forward first-page focused; cursor/backward pages still execute per-parent seek plans.
-- Connection `totalCount` and `aggregate` remain lazy per parent.
+- Cursor pages still execute per-parent seek plans.
 - There is still duplication across connection batch helpers. A future improvement is a shared connection batch engine with relationship-specific planner hooks.
 
 ---

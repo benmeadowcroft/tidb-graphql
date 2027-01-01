@@ -136,45 +136,6 @@ func PlanRelationshipAggregate(
 	return PlanAggregateFromBaseSQL(SQLQuery{SQL: baseSQL, Args: args}, selection), nil
 }
 
-// PlanRelationshipAggregateBatch builds SQL for batched relationship aggregates with GROUP BY.
-func PlanRelationshipAggregateBatch(
-	relatedTable introspection.Table,
-	selection AggregateSelection,
-	remoteColumn string,
-	values []interface{},
-	whereClause *WhereClause,
-) (SQLQuery, error) {
-	if len(values) == 0 {
-		return SQLQuery{}, nil
-	}
-
-	selectClauses := SQLClauses(BuildAggregateColumns(selection))
-
-	// Add grouping column to select
-	groupCol := sqlutil.QuoteIdentifier(remoteColumn)
-	selectClauses = append([]string{groupCol + " AS __group_key"}, selectClauses...)
-
-	// Build WHERE combining IN clause and user filter
-	inCondition := sq.Eq{groupCol: values}
-	var finalCondition sq.Sqlizer = inCondition
-
-	if whereClause != nil && whereClause.Condition != nil {
-		finalCondition = sq.And{inCondition, whereClause.Condition}
-	}
-
-	builder := sq.Select(selectClauses...).
-		From(relatedTable.SQLFrom()).
-		Where(finalCondition).
-		GroupBy(groupCol)
-
-	query, args, err := builder.PlaceholderFormat(sq.Question).ToSql()
-	if err != nil {
-		return SQLQuery{}, err
-	}
-
-	return SQLQuery{SQL: query, Args: args}, nil
-}
-
 // BuildAggregateColumns returns the ordered list of aggregate columns for a selection.
 // This is the SINGLE SOURCE OF TRUTH for the order of aggregate operations.
 // Both SQL generation (via SQLClauses) and result scanning must use this order.

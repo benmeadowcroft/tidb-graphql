@@ -189,7 +189,7 @@ func checkBatchingMatchesUnbatched(t *testing.T, schema graphql.Schema, executor
 		{"keys shared", "{ articles { nodes { labels { nodes { tagId score } } } } }",
 			`{"articles":{"nodes":[{"labels":{"nodes":[{"tagId":5,"score":10},{"tagId":6,"score":20}]}},{"labels":{"nodes":[{"tagId":6,"score":20}]}}]}}`, 2},
 		{"keys totals", "{ articles { nodes { labels(where:{score:{gt:0}}, orderBy:[{score:DESC}]) { nodes { score } totalCount aggregate { sum { score } } } } } }",
-			`{"articles":{"nodes":[{"labels":{"nodes":[{"score":20},{"score":10}],"totalCount":2,"aggregate":{"sum":{"score":30}}}},{"labels":{"nodes":[{"score":20}],"totalCount":1,"aggregate":{"sum":{"score":20}}}}]}}`, 6},
+			`{"articles":{"nodes":[{"labels":{"nodes":[{"score":20},{"score":10}],"totalCount":2,"aggregate":{"sum":{"score":30}}}},{"labels":{"nodes":[{"score":20}],"totalCount":1,"aggregate":{"sum":{"score":20}}}}]}}`, 4},
 		{"keys children", "{ owners { nodes { code pets { nodes { databaseId } } } } }",
 			`{"owners":{"nodes":[{"code":"ann","pets":{"nodes":[{"databaseId":11},{"databaseId":12}]}},{"code":"bob","pets":{"nodes":[{"databaseId":13}]}}]}}`, 2},
 		{"keys junctions", "{ owners { nodes { labels { nodes { score } } adoptions { nodes { notes } } } } }",
@@ -236,7 +236,9 @@ func checkBatchingMatchesUnbatched(t *testing.T, schema graphql.Schema, executor
 		{"composite key, many-to-many", below("places { nodes { name companies { nodes { databaseId places { nodes { name } } } } } }"), 5},
 		{"composite key, edge list", below("places { nodes { name visits { nodes { notes person { name } } } } }"), 5},
 		{"two links to one table", "{ posts { nodes { databaseId author { name } editor { name } } } }", 3},
-		{"total count", below("users(first: 1) { totalCount nodes { databaseId } }"), 23},
+		{"total count", below("users(first: 1) { totalCount nodes { databaseId } }"), 4},
+		{"last page", below("users(last: 2) { nodes { databaseId } edges { cursor } pageInfo { hasNextPage hasPreviousPage } }"), 3},
+		{"lists below to-one", "{ posts { nodes { author { orders { nodes { total } } company { tags { totalCount nodes { name } } } } } } }", 6},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -368,7 +370,7 @@ func checkBatchKeyType(t *testing.T, name string, schema graphql.Schema, executo
 				data, err := json.Marshal(result.Data)
 				require.NoError(t, err)
 				assert.JSONEq(t, totals.expected, string(data))
-				assert.Equal(t, 5-i, executor.statements)
+				assert.Equal(t, []int{5, 3}[i], executor.statements)
 			}
 		}
 	}

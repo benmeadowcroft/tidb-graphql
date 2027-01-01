@@ -16,8 +16,11 @@ The server logs a warning for each key that it no longer uses. See [keys with a 
 
 Relationships now always use the table and columns that their foreign key names. Most schemas stay the same. Compare the schema before and after the upgrade if you have foreign keys to another database, or a database name with another case in the configuration than in TiDB. Fields can be left out, or get the type of the table that the foreign key names. Columns in create inputs can become required or optional. See [relationships](../reference/graphql-schema.md#relationships).
 
+A request can now run at most 1,000 SQL statements. Most queries need far fewer, but a mutation with about 1,000 nested rows, or a query with hundreds of aliases, can need more. It then gets an error with the code `QUERY_LIMIT_EXCEEDED`, and a mutation saves nothing. Send such requests in parts, or raise `server.graphql_max_sql_statements`. `0` turns the limit off. See [statement limit](../reference/endpoints.md#statement-limit).
+
 Clients can notice other changes:
 
+- Aggregates of a nested list without rows are now the same as for any other list without rows: `countDistinct` is 0 for each column, `min` and `max` are objects with null for each column, and `sum` and `avg` are null. The first three could be null before.
 - Lists in descending order of a column that can be null now have the rows with null too, at the end.
 - Restart paging from the first page if you order by a column that can be null, or by a `FLOAT`. An old cursor can be refused, or continue from the wrong row.
 - If every clause in `orderBy` is `DESC` and some primary key columns aren't named, those are now `DESC` too. Rows with equal values come in the reverse order, and TiDB can read such a page from an index. Old cursors of these lists are refused, so restart paging from the first page. Servers of the old and the new version refuse each other's cursors, so stop the old ones first, or keep each client on one version.

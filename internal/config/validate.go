@@ -492,6 +492,13 @@ func (s *ServerConfig) validate(result *ValidationResult) {
 			Message: "graphql_max_rows cannot be negative",
 		})
 	}
+	if s.GraphQLMaxSQLStatements < 0 {
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "server.graphql_max_sql_statements",
+			Message: "graphql_max_sql_statements cannot be negative",
+			Hint:    "use 0 for no limit",
+		})
+	}
 	if s.GraphQLDefaultLimit < 0 {
 		result.Errors = append(result.Errors, ValidationError{
 			Field:   "server.graphql_default_limit",

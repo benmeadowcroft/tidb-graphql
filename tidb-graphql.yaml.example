@@ -206,7 +206,7 @@ schema_filters:
   deny_columns:
     "*": ["*_secret"]       # Glob patterns of columns to exclude per table
   deny_mutation_columns:
-    "*": ["*_readonly"]     # Glob patterns of columns to exclude from mutation inputs
+    "*": ["*_readonly"]     # Glob patterns of columns that mutations must not write
 
 # Explicit SQL-to-GraphQL type mappings (optional)
 type_mappings:

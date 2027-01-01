@@ -467,7 +467,7 @@ func (r *Resolver) connectInputForRel(rel introspection.Relationship) *graphql.I
 // It is like createInputType for the remote table, but omits the FK column(s) that will be
 // auto-injected from the parent PK after insert. Connect fields are added for any remaining
 // FK columns on the child table, mirroring the pattern used in createInputType.
-// Returns nil if the remote table is not mutation-allowed or produces no fields.
+// Returns nil if the remote table or one of those FK columns is not mutation-allowed, or if there are no fields.
 func (r *Resolver) nestedCreateInputForRel(parentTable introspection.Table, rel introspection.Relationship) *graphql.InputObject {
 	if rel.IsCrossDatabase {
 		return nil // cross-database nested create not supported
@@ -477,6 +477,10 @@ func (r *Resolver) nestedCreateInputForRel(parentTable introspection.Table, rel 
 		return nil
 	}
 	if !schemafilter.MutationTableAllowed(remoteTable.Name, r.mutationFiltersFor(remoteTable)) {
+		return nil
+	}
+	// The FK column(s) are written too, although the input doesn't have them.
+	if !r.localColumnsMutationAllowed(remoteTable, rel.RemoteColumns, nil) {
 		return nil
 	}
 

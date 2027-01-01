@@ -124,6 +124,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 				RemoteColumns:    remoteColumns,
 				RemoteTableKey:   tablekey.TableKey{Database: remoteDB, Table: fk.ReferencedTable},
 				GraphQLFieldName: fieldName,
+				UnusableKey:      fk.UnusableKey,
 			}
 			table.Relationships = append(table.Relationships, rel)
 		}
@@ -173,6 +174,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 						RemoteColumns:    append([]string(nil), fk.ColumnNames...),
 						RemoteTableKey:   tablekey.TableKey{Database: otherTable.Key.Database, Table: otherTable.Name},
 						GraphQLFieldName: namer.OneToManyFieldName(otherTable.Name, fk.ColumnNames[0], isOnlyFK),
+						UnusableKey:      fk.UnusableKey,
 					}
 					table.Relationships = append(table.Relationships, rel)
 				}
@@ -216,8 +218,9 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 		}
 
 		// M2M/Edge mappings require full key-column alignment across endpoints and junction FKs.
-		leftPKCols := PrimaryKeyColumns(*leftTable)
-		rightPKCols := PrimaryKeyColumns(*rightTable)
+		// A key with a hidden column still takes part, so that the fields of other junctions keep their names.
+		leftPKCols := visiblePrimaryKeyColumns(*leftTable)
+		rightPKCols := visiblePrimaryKeyColumns(*rightTable)
 		if len(leftPKCols) == 0 || len(rightPKCols) == 0 {
 			continue
 		}
@@ -225,6 +228,8 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 		rightPKNames := columnNamesFromColumns(rightPKCols)
 		leftJunctionCols := jc.LeftFK.EffectiveColumnNames()
 		rightJunctionCols := jc.RightFK.EffectiveColumnNames()
+		leftUnusable := leftTable.UnusableKey || jc.LeftFK.UnusableKey
+		rightUnusable := rightTable.UnusableKey || jc.RightFK.UnusableKey
 
 		switch jc.Type {
 		case JunctionTypePure:
@@ -248,6 +253,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 				JunctionLocalFKColumns:  append([]string(nil), leftJunctionCols...),
 				JunctionRemoteFKColumns: append([]string(nil), rightJunctionCols...),
 				GraphQLFieldName:        leftFieldName,
+				UnusableKey:             leftUnusable || rightUnusable,
 			})
 			// Add M2M from right to left
 			rightTable.Relationships = append(rightTable.Relationships, Relationship{
@@ -261,6 +267,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 				JunctionLocalFKColumns:  append([]string(nil), rightJunctionCols...),
 				JunctionRemoteFKColumns: append([]string(nil), leftJunctionCols...),
 				GraphQLFieldName:        rightFieldName,
+				UnusableKey:             leftUnusable || rightUnusable,
 			})
 
 		case JunctionTypeAttribute:
@@ -284,6 +291,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 				JunctionLocalFKColumns:  append([]string(nil), leftJunctionCols...),
 				JunctionRemoteFKColumns: append([]string(nil), rightJunctionCols...),
 				GraphQLFieldName:        edgeFieldName,
+				UnusableKey:             leftUnusable,
 			})
 			// Add edge list from right to junction
 			rightTable.Relationships = append(rightTable.Relationships, Relationship{
@@ -297,6 +305,7 @@ func buildRelationships(ctx context.Context, schema *Schema, namer *naming.Namer
 				JunctionLocalFKColumns:  append([]string(nil), rightJunctionCols...),
 				JunctionRemoteFKColumns: append([]string(nil), leftJunctionCols...),
 				GraphQLFieldName:        edgeFieldName,
+				UnusableKey:             rightUnusable,
 			})
 		}
 	}
@@ -374,6 +383,7 @@ func ResolveCrossDatabaseRelationships(schema *Schema, namer *naming.Namer) erro
 				RemoteColumns:    append([]string(nil), fk.ColumnNames...),
 				RemoteTableKey:   table.Key,
 				GraphQLFieldName: namer.OneToManyFieldName(table.Name, fk.ColumnNames[0], isOnlyFK),
+				UnusableKey:      fk.UnusableKey,
 			})
 		}
 	}

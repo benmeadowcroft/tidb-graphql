@@ -30,8 +30,26 @@ schema_filters:
 - Column filtering applies before index-driven features.
 - Indexes are only exposed when all indexed columns remain allowed.
 - Unique lookup queries are only generated for remaining unique indexes.
-- Mutation deny lists only affect mutation input fields; query visibility is unchanged.
+- Keys count as a whole. A key with a hidden column isn't used, see [Keys with hidden columns](#keys-with-hidden-columns).
+- Mutation deny lists don't change what can be queried. A column in `deny_mutation_columns` isn't written from a request: it has no input
+  field, and a connect or nested create that would fill it in isn't offered.
 - Tables/views filtered out by schema filters are not available for mutations.
+
+### Keys with hidden columns
+
+If a filter hides any column of a primary key, the table counts as one without a primary key. These are left out:
+
+- `id`, the `Node` interface, and lookups by key
+- the list, its aggregates, and vector search
+- create, update and delete mutations
+- to-many relationships to the table, and connecting to it by `id`
+
+The type stays available through lookups by a visible unique index and through to-one relationships. If only part of the key is hidden
+and the table has another column called `id`, the type doesn't have that column.
+
+If a filter hides any column of a foreign key, or a column that it refers to in the same database, its relationships are left out too.
+
+The server logs a warning for each key that isn't used because only some of its columns are hidden. To use the key, allow all of its columns.
 
 ## Examples
 

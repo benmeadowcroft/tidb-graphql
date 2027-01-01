@@ -12,6 +12,7 @@ type ForeignKeyConstraint struct {
 	ReferencedDatabase string // Non-empty when the FK crosses a database boundary
 	ColumnNames        []string
 	ReferencedColumns  []string
+	UnusableKey        bool // See ForeignKey.UnusableKey
 }
 
 // ForeignKeyConstraints returns FK constraints for a table with deterministic ordering.
@@ -67,6 +68,7 @@ func ForeignKeyConstraints(table Table) []ForeignKeyConstraint {
 				ConstraintName:     item.fk.ConstraintName,
 				ReferencedTable:    item.fk.ReferencedTable,
 				ReferencedDatabase: item.fk.ReferencedDatabase,
+				UnusableKey:        item.fk.UnusableKey,
 			}
 			grouped[item.key] = group
 			if _, exists := keySeen[item.key]; !exists {

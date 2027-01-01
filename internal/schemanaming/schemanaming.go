@@ -4,6 +4,7 @@ package schemanaming
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"tidb-graphql/internal/introspection"
@@ -142,6 +143,8 @@ func applyCore(schema *introspection.Schema, namer *naming.Namer, namespaceMap m
 			useRefSuffix := rel.IsManyToOne
 			rel.GraphQLFieldName = namer.RegisterRelationshipField(typeName, baseName, source, useRefSuffix)
 		}
+		// These only took part to keep their names from the others.
+		table.Relationships = slices.DeleteFunc(table.Relationships, func(rel introspection.Relationship) bool { return rel.UnusableKey })
 	}
 
 	schema.NamesApplied = true

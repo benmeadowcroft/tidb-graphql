@@ -88,6 +88,11 @@ func (r *Resolver) addTableQueries(owner string, fields graphql.Fields, table in
 		pkFieldName := r.singularQueryName(table)
 		r.addPrimaryKeyQuery(owner, fields, table, tableType, pkFieldName, pkCols)
 		r.addPrimaryKeyUniqueLookup(owner, fields, table, tableType, pkFieldName, pkCols)
+	} else if table.UnusableKey {
+		// Keep the names of the fields that are left out, because a vector search that got one would change what the field means.
+		// BuildGraphQLSchema drops the empty fields.
+		fields[r.singularQueryName(table)] = nil
+		fields[fieldName] = nil
 	}
 
 	// Unique key queries
@@ -189,7 +194,7 @@ func (r *Resolver) addUniqueKeyQueries(owner string, fields graphql.Fields, tabl
 }
 
 func (r *Resolver) addVectorSearchQueries(owner string, fields graphql.Fields, table introspection.Table, tableType *graphql.Object, pkCols []introspection.Column) {
-	if len(pkCols) == 0 {
+	if len(pkCols) == 0 && !table.UnusableKey {
 		return
 	}
 	vectorColumns := introspection.VectorColumns(table)
@@ -207,6 +212,11 @@ func (r *Resolver) addVectorSearchQueries(owner string, fields graphql.Fields, t
 		}
 
 		fieldName := uniqueRootFieldName(fields, r.vectorSearchFieldName(table, vectorCol))
+		if table.UnusableKey {
+			// Keep the name, as in addTableQueries.
+			fields[fieldName] = nil
+			continue
+		}
 		connType := r.buildVectorConnectionType(table, vectorCol, tableType)
 
 		args := graphql.FieldConfigArgument{
@@ -311,6 +321,10 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 
 	// Add scalar fields from columns
 	for _, col := range table.Columns {
+		// The node ID isn't offered without a usable key. No column gets its name, because that would change what the field means.
+		if table.UnusableKey && introspection.GraphQLFieldName(col) == "id" {
+			continue
+		}
 		fieldType := r.mapColumnTypeToGraphQL(table, &col)
 		if !col.IsNullable {
 			fieldType = graphql.NewNonNull(fieldType)

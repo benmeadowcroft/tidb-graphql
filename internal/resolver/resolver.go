@@ -6,6 +6,7 @@ package resolver
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -338,6 +339,7 @@ func (r *Resolver) BuildGraphQLSchema() (graphql.Schema, error) {
 		for _, table := range group.tables {
 			groupQueryFields = r.addTableQueries(queryName, groupQueryFields, table)
 		}
+		maps.DeleteFunc(groupQueryFields, func(_ string, field *graphql.Field) bool { return field == nil })
 
 		groupMutationFields := graphql.Fields{}
 		for _, table := range group.tables {

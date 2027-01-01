@@ -1,6 +1,6 @@
 # PLAN-025: Page by nullable and `FLOAT` columns, and stop using `FLOAT` and `DOUBLE` as keys
 
-Status: Draft
+Status: Approved
 Owner: Claude
 Risk: High (public GraphQL API: which fields a table gets, cursors, and which rows a page returns; the SQL condition for a page)
 Last updated: 2027-01-01 (UTC)
@@ -172,6 +172,8 @@ A throwaway version of this design, outside the repository, was run on top of 0.
   - The text on warnings left out unique indexes that a filter removes. Fixed.
 
 - 2027-01-01, Codex, read-only, review of the changes, commit `f8db6f9`, file SHA-256 `ad6184c1…`, base `57e4a7d`: ready. The earlier findings are resolved, and it has no new ones.
+
+- 2027-01-01, Ben approved the plan with both suggestions under "For Ben to decide", in the Claude Code session: relationships through `FLOAT` and `DOUBLE` foreign keys go, and the two rare name exceptions are accepted.
 
 ## Outcome
 

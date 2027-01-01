@@ -713,3 +713,27 @@ func TestPlanOneToManyConnectionBatch_FirstZero(t *testing.T) {
 		t.Errorf("expected row window bounds [0 1], got %v", query.Args[2:])
 	}
 }
+
+// TestPlanConnection_CursorsFromBefore015 uses cursors with the key as ASC after a descending column, as v0.14.2 made them. They are refused,
+// because continuing from them would repeat or skip rows with equal values, unless the request names the key as ASC too.
+func TestPlanConnection_CursorsFromBefore015(t *testing.T) {
+	table := testTable()
+	schema := &introspection.Schema{Tables: []introspection.Table{table}}
+	field := &ast.Field{Name: &ast.Name{Value: "users"}, SelectionSet: &ast.SelectionSet{}}
+	old := cursor.EncodeCursor("User", "createdAt_databaseId", []string{"DESC", "ASC"}, "2024-01-01T00:00:00Z", 7)
+	byDate := map[string]interface{}{"createdAt": "DESC"}
+	for _, tc := range []struct{ size, position, seek, order string }{
+		{"first", "after", "((`created_at` < ?) OR (`created_at` = ? AND `id` > ?))", "ORDER BY `created_at` DESC, `id` ASC"},
+		{"last", "before", "((`created_at` > ?) OR (`created_at` = ? AND `id` < ?))", "ORDER BY `created_at` ASC, `id` DESC"},
+	} {
+		args := map[string]interface{}{tc.size: 2, tc.position: old, "orderBy": []interface{}{byDate}}
+		_, err := PlanConnection(schema, table, field, args)
+		require.ErrorContains(t, err, "invalid "+tc.position+" cursor: cursor direction mismatch")
+
+		args["orderBy"] = []interface{}{byDate, map[string]interface{}{"databaseId": "ASC"}}
+		plan, err := PlanConnection(schema, table, field, args)
+		require.NoError(t, err)
+		assert.Contains(t, plan.Root.SQL, tc.order)
+		assert.Contains(t, plan.Root.SQL, tc.seek)
+	}
+}

@@ -2,6 +2,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -145,12 +146,18 @@ func ParseOrderBy(table introspection.Table, args map[string]interface{}) (*Orde
 
 	columns := append([]string{}, explicitColumns...)
 	directions := append([]string{}, explicitDirections...)
+	// TiDB can read an index backwards, but only if every column is in descending order. Cursors contain the directions, so changing this
+	// makes existing cursors invalid.
+	keyDirection := "DESC"
+	if slices.Contains(explicitDirections, "ASC") {
+		keyDirection = "ASC"
+	}
 	for _, pkCol := range introspection.PrimaryKeyColumns(table) {
 		if containsColumn(columns, pkCol.Name) {
 			continue
 		}
 		columns = append(columns, pkCol.Name)
-		directions = append(directions, "ASC")
+		directions = append(directions, keyDirection)
 	}
 
 	return &OrderBy{

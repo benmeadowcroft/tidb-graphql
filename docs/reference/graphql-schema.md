@@ -25,7 +25,7 @@ Notes:
 - `orderBy` uses clause-list syntax, for example:
   - `orderBy: [{ createdAt: DESC }, { databaseId: ASC }]`
 - `orderByPolicy` controls prefix validation (`INDEX_PREFIX_ONLY` default, `ALLOW_NON_PREFIX` to relax prefix checks for exposed indexed fields).
-- Missing PK columns are appended internally as ASC tie-breakers for stable pagination.
+- Primary key columns that you don't name are added to `orderBy` for stable pagination, as `DESC` if every clause is `DESC` and as `ASC` otherwise.
 - `first` defaults to [`server.graphql_default_limit`](./configuration.md#server) (default `100`) when omitted.
 - `first` and `last` are capped at `100`.
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.15.0](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.14.2...v0.15.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* old IDs and cursors with a `SET` value are refused, GraphQL names can change in an `ENUM` or `SET` column that has a label with a backslash, and keys with a `SET` column that has an empty label are no longer used. See "To 0.15" in docs/how-to/upgrade.md.
+* a request can run at most 1,000 SQL statements. Set `server.graphql_max_sql_statements` to change that, or to 0 for no limit. See "To 0.15" in docs/how-to/upgrade.md.
+* in lists where every `orderBy` clause is `DESC` and some primary key columns aren't named, rows with equal values come in the reverse order, and cursors from v0.14.2 and earlier are refused. To keep the old order, add the missing key columns as `ASC`, in the order of the table's columns. Old cursors then work too, except for columns that can be null or are `FLOAT`, where clients restart from the first page. See "To 0.15" in docs/how-to/upgrade.md.
+* primary keys, unique indexes and foreign keys with a FLOAT, DOUBLE or REAL column are no longer used. A table with such a primary key loses its `id`, list and mutations, and relationships through such a foreign key are gone. Give the table another primary key, such as an integer, and keep the number as an ordinary column. Separately, restart paging from the first page if you order by a column that can be null or by a FLOAT. See "To 0.15" in docs/how-to/upgrade.md.
+
+### Bug Fixes
+
+* connect by ID if the foreign key refers to another unique column ([03eb0fb](https://github.com/benmeadowcroft/tidb-graphql/commit/03eb0fb8e5bc03978b8c8fb0405c26d7a28b60e2))
+* limit the SQL statements of a request ([e9bfb3f](https://github.com/benmeadowcroft/tidb-graphql/commit/e9bfb3fde56bbe52b1454e303ba8cb35b2417f4e))
+* page over nulls and FLOAT values, and stop using keys with a FLOAT or DOUBLE ([#98](https://github.com/benmeadowcroft/tidb-graphql/issues/98)) ([b517bc1](https://github.com/benmeadowcroft/tidb-graphql/commit/b517bc1b1972f80b7df8cd008039ca9d400001bc))
+* refuse connects and nested creates if a column that the foreign key needs is null ([03eb0fb](https://github.com/benmeadowcroft/tidb-graphql/commit/03eb0fb8e5bc03978b8c8fb0405c26d7a28b60e2))
+* refuse to connect a deleted row by its ID if the columns declare their labels differently ([457cbbf](https://github.com/benmeadowcroft/tidb-graphql/commit/457cbbf7ab37d6ab0326ca77e1ce0fc9e3d1ae37))
+* return null for a to-one field in a batch if its row isn't found ([457cbbf](https://github.com/benmeadowcroft/tidb-graphql/commit/457cbbf7ab37d6ab0326ca77e1ce0fc9e3d1ae37))
+* return the same aggregates for a nested list without rows as for any other list ([e9bfb3f](https://github.com/benmeadowcroft/tidb-graphql/commit/e9bfb3fde56bbe52b1454e303ba8cb35b2417f4e))
+* support SET keys and paging, and labels with a backslash ([457cbbf](https://github.com/benmeadowcroft/tidb-graphql/commit/457cbbf7ab37d6ab0326ca77e1ce0fc9e3d1ae37))
+* use the table and columns that a foreign key names, which can remove or change relationship fields with several databases ([03eb0fb](https://github.com/benmeadowcroft/tidb-graphql/commit/03eb0fb8e5bc03978b8c8fb0405c26d7a28b60e2))
+
+
+### Performance Improvements
+
+* read nested totals, last pages and lists below to-one fields for many parents at once ([e9bfb3f](https://github.com/benmeadowcroft/tidb-graphql/commit/e9bfb3fde56bbe52b1454e303ba8cb35b2417f4e))
+* read pages in descending order from the index ([f0c49d4](https://github.com/benmeadowcroft/tidb-graphql/commit/f0c49d4ec0a279d7680ff14aa286483efaf19767))
+
 ## [0.14.2](https://github.com/benmeadowcroft/tidb-graphql/compare/v0.14.1...v0.14.2) (2027-01-01)
 
 

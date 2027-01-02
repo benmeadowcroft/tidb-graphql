@@ -277,7 +277,7 @@ func TestStatementLimit(t *testing.T) {
 }
 
 // The past and the present are separate lists, also when the same fragment asks for both.
-func TestTotalsWithAsOf(t *testing.T) {
+func TestAsOfTotals(t *testing.T) {
 	requireIntegrationEnv(t)
 	db := tidbcloud.NewTestDB(t)
 	requireSnapshotReadSupport(t, db.DB)
@@ -296,7 +296,7 @@ func TestTotalsWithAsOf(t *testing.T) {
 		"now":{"nodes":[{"users":{"totalCount":1,"nodes":[{"databaseId":2}]}},{"users":{"totalCount":1,"nodes":[{"databaseId":3}]}},{"users":{"totalCount":1,"nodes":[{"databaseId":4}]}}]}}}`, body)
 }
 
-func TestStatementLimitWithAsOf(t *testing.T) {
+func TestAsOfStatementLimit(t *testing.T) {
 	requireIntegrationEnv(t)
 	db := newItemsDB(t)
 	requireSnapshotReadSupport(t, db.DB)

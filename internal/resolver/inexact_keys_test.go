@@ -8,6 +8,7 @@ import (
 	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/introspection"
 	"tidb-graphql/internal/naming"
+	"tidb-graphql/internal/nodeid"
 	"tidb-graphql/internal/schemafilter"
 
 	"github.com/stretchr/testify/assert"
@@ -16,11 +17,12 @@ import (
 
 type recordingTx struct {
 	dbexec.TxExecutor
-	args []any
+	query string
+	args  []any
 }
 
-func (tx *recordingTx) QueryContext(_ context.Context, _ string, args ...any) (dbexec.Rows, error) {
-	tx.args = args
+func (tx *recordingTx) QueryContext(_ context.Context, query string, args ...any) (dbexec.Rows, error) {
+	tx.query, tx.args = query, args
 	return nil, errors.New("stop here")
 }
 
@@ -45,8 +47,45 @@ func TestConnectSelectorOfUnusableIndex(t *testing.T) {
 		assert.Contains(t, r.connectByUniqueInput(rates, usable).Fields(), "taxRate")
 
 		tx := &recordingTx{}
-		_, err := r.resolveConnectField(t.Context(), tx, rates, []string{"rate_id"}, []string{"id"}, map[string]any{"byTaxRate": map[string]any{"taxRate": 3}})
+		_, err := r.resolveConnectField(t.Context(), tx, rates, []string{"rate_id"}, []string{"id"}, map[string]any{"byTaxRate": map[string]any{"taxRate": 3}}, false)
 		require.Error(t, err)
 		assert.Equal(t, []any{3}, tx.args, "it should look for a tax_rate of 3: %v", err)
+	}
+}
+
+// TestConnectByIDReads checks when a connect by ID reads the row, and that it reads only the columns of the foreign key.
+func TestConnectByIDReads(t *testing.T) {
+	set := func(name string, labels ...string) introspection.Column {
+		return introspection.Column{Name: name, DataType: "set", ColumnType: "set", EnumValues: labels, IsPrimaryKey: true}
+	}
+	parts := introspection.Table{Name: "parts", Columns: []introspection.Column{set("code", "a", "b"), {Name: "n", DataType: "int", IsPrimaryKey: true}, {Name: "photo", DataType: "longblob"}, {Name: "serial", DataType: "int"}}}
+	r := NewResolver(nil, &introspection.Schema{Tables: []introspection.Table{parts}}, 0, schemafilter.Config{}, naming.DefaultConfig())
+	id := nodeid.Encode("Parts", "a,b", 7)
+	for _, tc := range []struct {
+		name          string
+		local         introspection.Column
+		localCols     []string
+		remoteCols    []string
+		expectedQuery string
+	}{
+		{"same labels", set("part_code", "a", "b"), []string{"part_code", "part_n"}, []string{"code", "n"}, ""},
+		{"other order", set("part_code", "b", "a"), []string{"part_code", "part_n"}, []string{"code", "n"}, "SELECT `code`, `n` FROM `parts` WHERE"},
+		{"more labels", set("part_code", "a", "b", "c"), []string{"part_code", "part_n"}, []string{"code", "n"}, "SELECT `code`, `n` FROM `parts` WHERE"},
+		{"another column", set("part_code", "a", "b"), []string{"part_serial"}, []string{"serial"}, "SELECT `serial` FROM `parts` WHERE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kids := introspection.Table{Name: "kids", Columns: []introspection.Column{tc.local, {Name: "part_n", DataType: "int"}, {Name: "part_serial", DataType: "int"}}}
+			tx := &recordingTx{}
+			values, err := r.resolveConnectField(t.Context(), tx, parts, tc.localCols, tc.remoteCols, map[string]any{"id": id}, declaresOtherLabels(kids, tc.localCols, parts, tc.remoteCols))
+			if tc.expectedQuery == "" {
+				require.NoError(t, err)
+				assert.Empty(t, tx.query)
+				assert.Equal(t, "a,b", values["part_code"])
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, tx.query, tc.expectedQuery)
+			assert.Len(t, tx.args, 2)
+		})
 	}
 }

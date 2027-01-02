@@ -49,7 +49,7 @@ type Column struct {
 type Index struct {
 	Name   string
 	Unique bool
-	// UnusableKey is set if a unique index has a FLOAT or DOUBLE column. It can't identify a row, but is still an index. See IsLookupKey.
+	// UnusableKey is set if a unique index can't identify a row, see MarkInexactKeys. It is still an index. See IsLookupKey.
 	UnusableKey bool
 	Type        string
 	Columns     []string
@@ -76,7 +76,7 @@ type ForeignKey struct {
 	ReferencedDatabase string // e.g., "other_db"; empty means same database
 	ConstraintName     string // e.g., "books_ibfk_1"
 	OrdinalPosition    int    // Column position within the FK constraint
-	UnusableKey        bool   // The constraint can't be used: another column is hidden, or one is a FLOAT or DOUBLE
+	UnusableKey        bool   // The constraint can't be used: another column is hidden, or one is inexact, see MarkInexactKeys
 }
 
 // Relationship represents either direction of a FK relationship
@@ -103,8 +103,8 @@ type Relationship struct {
 	// JunctionTableKey is the fully-qualified key for the junction table. Set alongside JunctionTable.
 	JunctionTableKey tablekey.TableKey
 	GraphQLFieldName string // e.g., "volume" or "books" or "departmentEmployees"
-	// UnusableKey is set if a key of the relationship has a hidden column, or a FLOAT or DOUBLE. The relationship only keeps its name, so
-	// that no other relationship gets it, and is dropped once all fields are named.
+	// UnusableKey is set if a key of the relationship has a hidden column, or doesn't identify a row, see MarkInexactKeys. The
+	// relationship only keeps its name, so that no other relationship gets it, and is dropped once all fields are named.
 	UnusableKey bool
 }
 
@@ -163,7 +163,7 @@ type Table struct {
 	ForeignKeys           []ForeignKey
 	Relationships         []Relationship
 	Indexes               []Index
-	// UnusableKey is set if the primary key doesn't identify a row, because some of its columns are hidden, or one is a FLOAT or DOUBLE.
+	// UnusableKey is set if the primary key doesn't identify a row, because some of its columns are hidden, or see MarkInexactKeys.
 	// PrimaryKeyColumns returns none then.
 	UnusableKey bool
 }

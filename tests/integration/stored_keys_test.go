@@ -142,6 +142,7 @@ var storedKeyTypes = []struct {
 	{"unsigned", "BIGINT UNSIGNED", []string{"1", "9223372036854775807", "9223372036854775808", "18446744073709551614", "18446744073709551615"}},
 	{"enum", "ENUM('z','a','m')", []string{"'z'", "'a'", "'m'"}},
 	{"numeric enum", "ENUM('z','a','10','2','1')", []string{"'z'", "'a'", "'10'", "'2'", "'1'"}}, // most labels are also a position
+	{"set", "SET('z','a','m')", []string{"''", "'z'", "'a'", "'z,a'", "'m'", "'z,m'"}},
 }
 
 // seedStoredKeys gives every owner two pets, one tag and one badge.

@@ -51,8 +51,10 @@ var keyFormats = append([]keyFormat{
 	{"enum in another order", "ENUM('z','a','m')", false, []string{"'z'", "'a'", "'m'"}},
 	{"enum with numbers", "ENUM('z','a','10','2','1')", false, []string{"'z'", "'a'", "'10'", "'2'", "'1'"}},
 	{"enum with other characters", "ENUM('b','B','a b',' a','A,c','it''s')", false, []string{"'b'", "'B'", "'a b'", "' a'", "'A,c'", "'it''s'"}},
-	// The schema reads these labels wrongly: the first as the second, and the third as the fourth. In this order, comparing text is right.
-	{"enum with backslashes", `ENUM('a\\b','ab','x\\\\y','x\\y')`, false, []string{`'a\\b'`, "'ab'", `'x\\\\y'`, `'x\\y'`}},
+	{"enum with backslashes", `ENUM('x\\y','ab','x\\\\y','a\\b','\\','\\''','z\\')`, false, []string{`'x\\y'`, "'ab'", `'x\\\\y'`, `'a\\b'`, `'\\'`, `'\\'''`, `'z\\'`}},
+	// Each label of a set is one bit: 1, 2, 4 and so on.
+	{"set", "SET('z','a','m')", false, []string{"''", "'z'", "'a'", "'z,a'", "'m'", "'a,m'", "'z,a,m'"}},
+	{"set with other characters", `SET('x\\y',' a','it''s','xy','[xy]','z\\')`, false, []string{`'x\\y'`, "' a'", `'x\\y, a'`, "'it''s'", "'xy'", "'[xy]'", `'z\\'`, `'x\\y,z\\'`}},
 }, uuidKeyFormats...)
 
 func keyLabels(n int) (labels, reversed []int) {

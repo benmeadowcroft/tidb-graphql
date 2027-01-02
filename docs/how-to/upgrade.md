@@ -12,6 +12,8 @@ Primary keys, unique indexes and foreign keys with a `FLOAT` or `DOUBLE` column 
 | A foreign key with such a column | Refer to the new key instead |
 | A unique index with such a column | Look the row up by another unique column, or with a filter on a list |
 
+The same is true for a `SET` column with an empty label, such as `SET('', 'a')`, and for foreign keys that refer to one. Use another key, or a column without the empty label.
+
 The server logs a warning for each key that it no longer uses. See [keys with a `FLOAT` or `DOUBLE`](../reference/graphql-schema.md#keys-with-a-float-or-double).
 
 Relationships now always use the table and columns that their foreign key names. Most schemas stay the same. Compare the schema before and after the upgrade if you have foreign keys to another database, or a database name with another case in the configuration than in TiDB. Fields can be left out, or get the type of the table that the foreign key names. Columns in create inputs can become required or optional. See [relationships](../reference/graphql-schema.md#relationships).
@@ -23,6 +25,9 @@ Clients can notice other changes:
 - Aggregates of a nested list without rows are now the same as for any other list without rows: `countDistinct` is 0 for each column, `min` and `max` are objects with null for each column, and `sum` and `avg` are null. The first three could be null before.
 - Lists in descending order of a column that can be null now have the rows with null too, at the end.
 - Restart paging from the first page if you order by a column that can be null, or by a `FLOAT`. An old cursor can be refused, or continue from the wrong row.
+- Keys with a `SET` column now work, and so does paging by one. Old IDs and cursors with a `SET` value are refused. Fetch the rows again, and restart paging from the first page.
+- If the row that a to-one relationship refers to isn't found, the field is now always null. In a list, that could be an error before.
+- An `ENUM` or `SET` label with a backslash now has the right name and value. Names in the GraphQL enum can change: `q\b` was `QB` and is now `Q_B`. Another label of the same column can get a different name too. Compare the schema before and after the upgrade if you have such labels.
 - If every clause in `orderBy` is `DESC` and some primary key columns aren't named, those are now `DESC` too. Rows with equal values come in the reverse order, and TiDB can read such a page from an index. Old cursors of these lists are refused, so restart paging from the first page. Servers of the old and the new version refuse each other's cursors, so stop the old ones first, or keep each client on one version.
 
 To keep the old order of such a list, keep the clauses that you have and add the missing key columns as `ASC`, in the order of the table's columns: `orderBy: [{ createdAt: DESC }, { databaseId: ASC }]`. Add `orderByPolicy: ALLOW_NON_PREFIX` if no index starts with these columns. Old cursors then work too, also with both versions running, unless you order by a column that can be null or by a `FLOAT`. For those, still restart paging from the first page, and keep each client on one version. The page is as slow as before.

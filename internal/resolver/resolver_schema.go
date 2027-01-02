@@ -338,6 +338,9 @@ func (r *Resolver) buildFieldsForTable(table introspection.Table) graphql.Fields
 		if introspection.EffectiveGraphQLType(col) == sqltype.TypeUUID {
 			field.Resolve = r.uuidColumnResolver(col)
 		}
+		if introspection.EffectiveGraphQLType(col) == sqltype.TypeSet {
+			field.Resolve = setColumnResolver(col)
+		}
 		r.countAs(gqlcost.Value, typeName, introspection.GraphQLFieldName(col))
 		fields[introspection.GraphQLFieldName(col)] = field
 	}
@@ -631,6 +634,9 @@ func (r *Resolver) buildComparableAggregateFieldsType(table introspection.Table,
 		// MIN/MAX preserve the original column type
 		fields[fieldName] = &graphql.Field{
 			Type: r.mapColumnTypeToGraphQL(table, &col),
+		}
+		if introspection.EffectiveGraphQLType(col) == sqltype.TypeSet {
+			fields[fieldName].Resolve = setColumnResolver(col)
 		}
 	}
 

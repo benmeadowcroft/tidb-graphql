@@ -2104,8 +2104,6 @@ func convertColumnValue(col introspection.Column, val interface{}) interface{} {
 	switch introspection.EffectiveGraphQLType(col) {
 	case sqltype.TypeBoolean:
 		return coerceBooleanColumnValue(val)
-	case sqltype.TypeSet:
-		return parseSetColumnValue(val)
 	case sqltype.TypeBytes:
 		return val
 	case sqltype.TypeUUID:
@@ -2254,6 +2252,19 @@ func coerceBitColumnValue(val interface{}) interface{} {
 	return n
 }
 
+// setColumnResolver shows a SET as a list. Rows hold its text, which is what keys have to match.
+func setColumnResolver(col introspection.Column) graphql.FieldResolveFn {
+	name := introspection.GraphQLFieldName(col)
+	return func(p graphql.ResolveParams) (interface{}, error) {
+		source, ok := p.Source.(map[string]interface{})
+		if !ok {
+			return nil, fmt.Errorf("invalid source type for field %s", name)
+		}
+		return parseSetColumnValue(source[name]), nil
+	}
+}
+
+// parseSetColumnValue doesn't trim the labels, because one can start with a space. None can contain a comma.
 func parseSetColumnValue(val interface{}) interface{} {
 	if val == nil {
 		return nil
@@ -2273,16 +2284,7 @@ func parseSetColumnValue(val interface{}) interface{} {
 		return []string{}
 	}
 
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		trimmed := strings.TrimSpace(part)
-		if trimmed == "" {
-			continue
-		}
-		out = append(out, trimmed)
-	}
-	return out
+	return strings.Split(raw, ",")
 }
 
 func (r *Resolver) mapColumnTypeToGraphQL(table introspection.Table, col *introspection.Column) graphql.Output {
@@ -2403,6 +2405,9 @@ func (r *Resolver) makeManyToOneResolver(table introspection.Table, rel introspe
 		}
 
 		if result, ok, err := r.tryBatchManyToOne(p, table, rel, fkValues); ok || err != nil {
+			if result == nil {
+				return nil, err // a nil map would be shown as a row without values
+			}
 			return result, err
 		}
 

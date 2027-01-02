@@ -159,6 +159,8 @@ func BuildSchema(ctx context.Context, cfg BuildSchemaConfig) (*BuildSchemaResult
 		return nil, fmt.Errorf("failed to resolve cross-database relationships: %w", err)
 	}
 
+	introspection.MarkInexactRelationships(ctx, merged)
+
 	// 7. GraphQL type naming.
 	namingNamespaceMap := map[string]string(nil)
 	if namespacedRoot {

@@ -29,10 +29,19 @@ type payloadV2 struct {
 // none of those can start with this.
 const bitPrefix = "unsigned:"
 
+// setPrefix marks a SET value. Cursors up to v0.14.2 held a list such as "[a b]", and that can also be a label.
+const setPrefix = "set:"
+
+// maxSetLabels is how many labels of a SET can be compared. TiDB compares a SET with a number as floating point, which has 53 bits.
+const maxSetLabels = 53
+
 // EncodeValue returns a row's stored value in the form that EncodeCursor needs for that column.
 func EncodeValue(col introspection.Column, value interface{}) interface{} {
 	if introspection.IsBit(col) && value != nil {
 		return bitPrefix + coerceToString(value)
+	}
+	if isSet(col) && value != nil {
+		return setPrefix + coerceToString(value)
 	}
 	return nodeid.EncodeValue(col, value)
 }
@@ -43,12 +52,18 @@ func parseValue(col introspection.Column, value string) (interface{}, error) {
 		return nodeid.ParsePKValue(col, json.Number(number))
 	}
 	// TiDB sorts an ENUM by position, but compares it with text by its label. Only a number is compared by position. Other text, such as
-	// the empty value that TiDB stores for invalid input, has no position here. A definition with a backslash isn't parsed correctly, so
-	// a label could get another one's position.
-	if strings.EqualFold(col.DataType, "enum") && !strings.Contains(col.ColumnType, `\`) {
+	// the empty value that TiDB stores for invalid input, has no position here.
+	if strings.EqualFold(col.DataType, "enum") {
 		if i := slices.Index(col.EnumValues, value); i >= 0 {
 			return int64(i + 1), nil
 		}
+	}
+	if isSet(col) {
+		text, ok := strings.CutPrefix(value, setPrefix)
+		if !ok {
+			return nil, fmt.Errorf("invalid set value")
+		}
+		return setNumber(col, text)
 	}
 	// A FLOAT holds 32 bits but is compared as 64, so 0.1 has to be rounded to match the row.
 	if strings.EqualFold(col.DataType, "float") {
@@ -59,6 +74,32 @@ func parseValue(col introspection.Column, value string) (interface{}, error) {
 		return nil, fmt.Errorf("invalid float value")
 	}
 	return nodeid.ParsePKValue(col, value)
+}
+
+func isSet(col introspection.Column) bool {
+	return strings.EqualFold(col.DataType, "set")
+}
+
+// setNumber returns the number that TiDB sorts a SET value by. Each label is one bit, in the order of the column's definition.
+func setNumber(col introspection.Column, value string) (int64, error) {
+	if value == "" {
+		if slices.Contains(col.EnumValues, "") {
+			return 0, fmt.Errorf("an empty set and the empty label can't be told apart")
+		}
+		return 0, nil
+	}
+	var number int64
+	for _, label := range strings.Split(value, ",") {
+		i := slices.Index(col.EnumValues, label)
+		if i < 0 {
+			return 0, fmt.Errorf("unknown set label")
+		}
+		if i >= maxSetLabels {
+			return 0, fmt.Errorf("paging from a set value with a label after the first %d isn't supported", maxSetLabels)
+		}
+		number |= 1 << i
+	}
+	return number, nil
 }
 
 // EncodeCursor builds an opaque cursor from type name, orderBy key, directions, and column values.

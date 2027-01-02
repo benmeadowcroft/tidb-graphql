@@ -988,9 +988,11 @@ func (r *Resolver) deleteSuccessType(table introspection.Table, pkCols []introsp
 		if !col.IsNullable {
 			fieldType = graphql.NewNonNull(fieldType)
 		}
-		fields[introspection.GraphQLFieldName(col)] = &graphql.Field{
-			Type: fieldType,
+		field := &graphql.Field{Type: fieldType}
+		if introspection.EffectiveGraphQLType(col) == sqltype.TypeSet {
+			field.Resolve = setColumnResolver(col)
 		}
+		fields[introspection.GraphQLFieldName(col)] = field
 	}
 
 	r.countAllAs(gqlcost.Value, typeName, fields)
@@ -1304,7 +1306,8 @@ func (r *Resolver) makeCreateResolver(table introspection.Table, insertable map[
 			if err != nil {
 				return nil, err
 			}
-			fkValues, err := r.resolveConnectField(p.Context, mc.Tx(), remoteTable, rel.LocalColumns, rel.RemoteColumns, connectSub)
+			fkValues, err := r.resolveConnectField(p.Context, mc.Tx(), remoteTable, rel.LocalColumns, rel.RemoteColumns, connectSub,
+				declaresOtherLabels(table, rel.LocalColumns, remoteTable, rel.RemoteColumns))
 			if err != nil {
 				return nil, err
 			}
@@ -1562,13 +1565,17 @@ func (r *Resolver) makeDeleteResolver(table introspection.Table, pkCols []intros
 // selectRowByPK reads the row a mutation returns, with all its columns. The mutation's own selections are on its result
 // types, not on the row.
 func (r *Resolver) selectRowByPK(ctx context.Context, table introspection.Table, pkCols []introspection.Column, pkValues map[string]interface{}, tx dbexec.TxExecutor) (map[string]interface{}, error) {
+	return r.selectColumnsByPK(ctx, table, table.Columns, pkCols, pkValues, tx)
+}
+
+func (r *Resolver) selectColumnsByPK(ctx context.Context, table introspection.Table, columns, pkCols []introspection.Column, pkValues map[string]interface{}, tx dbexec.TxExecutor) (map[string]interface{}, error) {
 	var query planner.SQLQuery
 	var err error
 	if len(pkCols) == 1 {
 		pk := &pkCols[0]
-		query, err = planner.PlanTableByPK(table, table.Columns, pk, pkValues[pk.Name])
+		query, err = planner.PlanTableByPK(table, columns, pk, pkValues[pk.Name])
 	} else {
-		query, err = planner.PlanTableByPKColumns(table, table.Columns, pkCols, pkValues)
+		query, err = planner.PlanTableByPKColumns(table, columns, pkCols, pkValues)
 	}
 	if err != nil {
 		return nil, err
@@ -1582,7 +1589,7 @@ func (r *Resolver) selectRowByPK(ctx context.Context, table introspection.Table,
 		_ = rows.Close()
 	}()
 
-	results, err := scanRows(rows, table.Columns)
+	results, err := scanRows(rows, columns)
 	if err != nil {
 		return nil, err
 	}
@@ -1595,6 +1602,7 @@ func (r *Resolver) selectRowByPK(ctx context.Context, table introspection.Table,
 // resolveConnectField resolves a connect input object to a map of local FK column name → value.
 // The connect object may specify { id: "<nodeID>" } or { by<UniqueField>: { ... } }.
 // Returned map keys are DB column names (not GraphQL field names).
+// With readRow, it also reads the row of an ID whose values are all in the ID. See declaresOtherLabels.
 func (r *Resolver) resolveConnectField(
 	ctx context.Context,
 	tx dbexec.TxExecutor,
@@ -1602,6 +1610,7 @@ func (r *Resolver) resolveConnectField(
 	localCols []string,
 	remoteCols []string,
 	connectInput map[string]interface{},
+	readRow bool,
 ) (map[string]interface{}, error) {
 	remoteTableName := remoteTable.Name
 	if len(localCols) == 0 || len(localCols) != len(remoteCols) {
@@ -1666,9 +1675,10 @@ func (r *Resolver) resolveConnectField(
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(remoteCols, func(col string) bool { _, ok := pkValues[col]; return !ok }) {
-			// The foreign key refers to another column than the primary key, so its value comes from the row.
-			row, err := r.selectRowByPK(ctx, remoteTable, pkCols, pkValues, tx)
+		if readRow || slices.ContainsFunc(remoteCols, func(col string) bool { _, ok := pkValues[col]; return !ok }) {
+			// The row has to exist, or the foreign key refers to another column than the primary key and its value comes from the row.
+			columns := slices.DeleteFunc(slices.Clone(remoteTable.Columns), func(col introspection.Column) bool { return !slices.Contains(remoteCols, col.Name) })
+			row, err := r.selectColumnsByPK(ctx, remoteTable, columns, pkCols, pkValues, tx)
 			if err != nil {
 				return nil, err
 			}
@@ -1753,6 +1763,22 @@ func (r *Resolver) resolveConnectField(
 		)
 	}
 	return r.mapRemoteToLocalFK(results[0], localCols, remoteCols, remoteTable)
+}
+
+// declaresOtherLabels reports whether a foreign key links ENUM or SET columns that declare their labels differently. TiDB checks such a key
+// by position, so it can accept a row that doesn't exist.
+func declaresOtherLabels(local introspection.Table, localCols []string, remote introspection.Table, remoteCols []string) bool {
+	if len(localCols) != len(remoteCols) {
+		return false // resolveConnectField returns the error
+	}
+	localByName, remoteByName := columnMap(local), columnMap(remote)
+	for i := range localCols {
+		l, r := localByName[localCols[i]], remoteByName[remoteCols[i]]
+		if l != nil && r != nil && !slices.Equal(l.EnumValues, r.EnumValues) {
+			return true
+		}
+	}
+	return false
 }
 
 // mapRemoteToLocalFK translates a row from the remote table into a map of local FK column name
@@ -1890,7 +1916,8 @@ func (r *Resolver) executeNestedCreate(
 			if err != nil {
 				return err
 			}
-			fkValues, err := r.resolveConnectField(ctx, tx, childRemoteTable, childRel.LocalColumns, childRel.RemoteColumns, connectSub)
+			fkValues, err := r.resolveConnectField(ctx, tx, childRemoteTable, childRel.LocalColumns, childRel.RemoteColumns, connectSub,
+				declaresOtherLabels(remoteTable, childRel.LocalColumns, childRemoteTable, childRel.RemoteColumns))
 			if err != nil {
 				return err
 			}
@@ -1970,7 +1997,8 @@ func (r *Resolver) executeM2MConnect(
 		if err != nil {
 			return err
 		}
-		remoteValues, err := r.resolveConnectField(ctx, tx, remoteTable, rel.RemoteColumns, rel.RemoteColumns, connectInput)
+		remoteValues, err := r.resolveConnectField(ctx, tx, remoteTable, rel.RemoteColumns, rel.RemoteColumns, connectInput,
+			declaresOtherLabels(junctionTable, rel.JunctionRemoteFKColumns, remoteTable, rel.RemoteColumns))
 		if err != nil {
 			return err
 		}
@@ -2110,6 +2138,10 @@ func normalizeMutationInputValue(col introspection.Column, value interface{}) (i
 			return stored, nil
 		}
 		value = key.value
+		// The other column can have the same labels in another order, so the text isn't always what this one stores.
+		if text, ok := value.(string); ok && introspection.EffectiveGraphQLType(col) == sqltype.TypeSet {
+			value = parseSetColumnValue(text)
+		}
 	}
 
 	switch introspection.EffectiveGraphQLType(col) {

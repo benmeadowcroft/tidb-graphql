@@ -2598,6 +2598,8 @@ func TestParseSetColumnValue(t *testing.T) {
 	assert.Equal(t, []string{"featured", "sale"}, parseSetColumnValue("featured,sale"))
 	assert.Equal(t, []string{}, parseSetColumnValue(""))
 	assert.Equal(t, []string{"featured"}, parseSetColumnValue([]byte("featured")))
+	assert.Equal(t, []string{" a", ""}, parseSetColumnValue(" a,"))
+	assert.Nil(t, parseSetColumnValue(nil))
 }
 
 func TestMapInputColumns_SetValueNormalization(t *testing.T) {

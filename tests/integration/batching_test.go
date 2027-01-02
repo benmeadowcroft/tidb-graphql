@@ -390,16 +390,6 @@ func checkBatchKeyType(t *testing.T, name string, schema graphql.Schema, executo
 			result := graphql.Do(graphql.Params{Schema: schema, RequestString: q.query, Context: ctx})
 			data, err := json.Marshal(result.Data)
 			require.NoError(t, err)
-			// SET already fails in v0.14.0 batches. The driver rejects
-			// the scanner's []string, while direct predicates expand it.
-			if name == "set" && i == 1 {
-				require.Len(t, result.Errors, direction+1)
-				for _, e := range result.Errors {
-					assert.Contains(t, e.Message, "unsupported type []string")
-				}
-				assert.Equal(t, 2, executor.statements)
-				continue
-			}
 			assert.Empty(t, result.Errors)
 			assert.JSONEq(t, q.expected, string(data))
 			if i == 1 {

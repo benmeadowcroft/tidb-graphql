@@ -2,6 +2,8 @@ package cursor
 
 import (
 	"encoding/base64"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,8 +260,7 @@ func TestEncodeValueRoundTrip(t *testing.T) {
 func TestParseCursorValues_Enum(t *testing.T) {
 	enum := introspection.Column{Name: "code", DataType: "ENUM", EnumValues: []string{"z", "a", "2", " a", "it's"}}
 	unread := introspection.Column{Name: "code", DataType: "enum"} // its definition couldn't be parsed
-	set := introspection.Column{Name: "code", DataType: "set", EnumValues: []string{"z", "a"}}
-	backslash := introspection.Column{Name: "code", DataType: "enum", ColumnType: `enum('a\b','ab','c')`, EnumValues: []string{"ab", "ab", "c"}}
+	backslash := introspection.Column{Name: "code", DataType: "enum", ColumnType: `enum('a\b','ab','c')`, EnumValues: []string{`a\b`, "ab", "c"}}
 	for _, tc := range []struct {
 		col   introspection.Column
 		value string
@@ -267,8 +268,7 @@ func TestParseCursorValues_Enum(t *testing.T) {
 	}{
 		{enum, "z", int64(1)}, {enum, "a", int64(2)}, {enum, "2", int64(3)}, {enum, " a", int64(4)}, {enum, "it's", int64(5)},
 		{enum, "", ""}, {enum, "<nil>", "<nil>"}, {enum, "A", "A"}, {enum, "removed", "removed"}, {enum, "1", "1"},
-		{unread, "z", "z"}, {set, "a", "a"},
-		{backslash, "ab", "ab"}, {backslash, "c", "c"},
+		{unread, "z", "z"}, {backslash, `a\b`, int64(1)}, {backslash, "ab", int64(2)}, {backslash, "c", int64(3)},
 	} {
 		values, err := ParseCursorValues(texts(tc.value), []introspection.Column{tc.col})
 		if err != nil || values[0] != tc.want {
@@ -278,6 +278,46 @@ func TestParseCursorValues_Enum(t *testing.T) {
 		if err != nil || values[0] != tc.want {
 			t.Errorf("vector, %s %q: got %#v, %v, want %#v", tc.col.DataType, tc.value, values, err, tc.want)
 		}
+	}
+}
+
+func TestParseCursorValues_Set(t *testing.T) {
+	labels := make([]string, 64)
+	for i := range labels {
+		labels[i] = fmt.Sprintf("m%d", i+1)
+	}
+	set := introspection.Column{Name: "code", DataType: "SET", EnumValues: []string{"z", " a", `b\c`, "[z]"}}
+	empty := introspection.Column{Name: "code", DataType: "set", EnumValues: []string{"", "a"}}
+	wide := introspection.Column{Name: "code", DataType: "set", EnumValues: labels}
+	for _, tc := range []struct {
+		col   introspection.Column
+		value string
+		want  any
+		err   string
+	}{
+		{set, "set:", int64(0), ""}, {set, "set:z", int64(1), ""}, {set, "set: a", int64(2), ""}, {set, `set:z,b\c`, int64(5), ""}, {set, "set:[z]", int64(8), ""},
+		{set, "set:a", nil, "unknown set label"}, {set, "set:z,", nil, "unknown set label"}, {set, "set:[]", nil, "unknown set label"},
+		{set, "z", nil, "invalid set value"}, {set, "[z]", nil, "invalid set value"}, {set, "[]", nil, "invalid set value"}, {set, "", nil, "invalid set value"}, {set, "1", nil, "invalid set value"},
+		{empty, "set:", nil, "can't be told apart"}, {empty, "set:,a", int64(3), ""}, {empty, "set:a", int64(2), ""},
+		{wide, "set:m1,m53", int64(1<<52 | 1), ""}, {wide, "set:m54", nil, "after the first 53"}, {wide, "set:m1,m64", nil, "after the first 53"},
+	} {
+		_, vector, vectorErr := ParseVectorCursorValues(texts("0.5", tc.value), []introspection.Column{tc.col})
+		values, err := ParseCursorValues(texts(tc.value), []introspection.Column{tc.col})
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) || vectorErr == nil || !strings.Contains(vectorErr.Error(), tc.err) {
+				t.Errorf("%q: got %v, %v, want %q", tc.value, err, vectorErr, tc.err)
+			}
+			continue
+		}
+		if err != nil || values[0] != tc.want || vectorErr != nil || vector[0] != tc.want {
+			t.Errorf("%q: got %#v, %v, vector %#v, %v, want %#v", tc.value, values, err, vector, vectorErr, tc.want)
+		}
+	}
+	if got := EncodeValue(set, "z, a"); got != "set:z, a" {
+		t.Errorf("got %v", got)
+	}
+	if got := EncodeValue(set, nil); got != nil {
+		t.Errorf("got %v for null", got)
 	}
 }
 

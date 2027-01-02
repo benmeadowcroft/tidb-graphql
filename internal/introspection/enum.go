@@ -44,14 +44,6 @@ func parseQuotedValues(columnType, typeName string) ([]string, error) {
 		var sb strings.Builder
 		for i < len(definition) {
 			ch := definition[i]
-			if ch == '\\' {
-				if i+1 >= len(definition) {
-					return nil, fmt.Errorf("unterminated escape")
-				}
-				sb.WriteByte(definition[i+1])
-				i += 2
-				continue
-			}
 			if ch == '\'' {
 				if i+1 < len(definition) && definition[i+1] == '\'' {
 					sb.WriteByte('\'')

@@ -6,6 +6,8 @@ import (
 	"math"
 
 	"tidb-graphql/internal/introspection"
+	"tidb-graphql/internal/setutil"
+	"tidb-graphql/internal/sqltype"
 
 	"github.com/graphql-go/graphql/language/ast"
 )
@@ -175,7 +177,10 @@ func PlanQuery(dbSchema *introspection.Schema, field *ast.Field, args map[string
 					if !ok {
 						return nil, fmt.Errorf("missing primary key argument %s", argName)
 					}
-					values[col.Name] = argValue
+					var err error
+					if values[col.Name], err = keyArgument(col, argValue); err != nil {
+						return nil, err
+					}
 				}
 
 				selected := SelectedColumns(table, field, options.fragments)
@@ -219,7 +224,10 @@ func PlanQuery(dbSchema *introspection.Schema, field *ast.Field, args map[string
 					if !ok {
 						return nil, fmt.Errorf("missing unique key argument %s", argName)
 					}
-					values[colName] = argValue
+					var err error
+					if values[colName], err = keyArgument(col, argValue); err != nil {
+						return nil, err
+					}
 				}
 
 				selected := SelectedColumns(table, field, options.fragments)
@@ -590,4 +598,12 @@ func EnsureColumns(table introspection.Table, columns []introspection.Column, re
 		return columns
 	}
 	return result
+}
+
+// keyArgument returns a lookup argument in the form that is stored.
+func keyArgument(col introspection.Column, value interface{}) (interface{}, error) {
+	if value == nil || introspection.EffectiveGraphQLType(col) != sqltype.TypeSet {
+		return value, nil
+	}
+	return setutil.CanonicalizeAny(value, col.EnumValues)
 }

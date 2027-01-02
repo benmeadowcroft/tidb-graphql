@@ -13,9 +13,10 @@ func TestParseEnumValuesSimple(t *testing.T) {
 }
 
 func TestParseEnumValuesEscapes(t *testing.T) {
-	values, err := parseEnumValues("ENUM('in\\'progress','it''s','back\\\\slash','a,b')")
+	// TiDB only doubles a quote. A backslash is part of the label, also before a quote.
+	values, err := parseEnumValues(`ENUM('it''s','back\slash','two\\','\','\''','a,b','end\')`)
 	assert.NoError(t, err)
-	assert.Equal(t, []string{"in'progress", "it's", "back\\slash", "a,b"}, values)
+	assert.Equal(t, []string{"it's", `back\slash`, `two\\`, `\`, `\'`, "a,b", `end\`}, values)
 }
 
 func TestParseEnumValuesEmptyString(t *testing.T) {
@@ -43,7 +44,7 @@ func TestParseSetValuesSimple(t *testing.T) {
 }
 
 func TestParseSetValuesEscapes(t *testing.T) {
-	values, err := parseSetValues("SET('in\\'progress','it''s','a,b')")
+	values, err := parseSetValues(`SET('a\','b\c','it''s')`)
 	assert.NoError(t, err)
-	assert.Equal(t, []string{"in'progress", "it's", "a,b"}, values)
+	assert.Equal(t, []string{`a\`, `b\c`, "it's"}, values)
 }

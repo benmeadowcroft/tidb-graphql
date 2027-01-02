@@ -25,6 +25,15 @@ server:
 
 They count everything in an operation before any of it runs. See [operation limits](../reference/endpoints.md#operation-limits) for what counts.
 
+A request can also run only so many SQL statements. It is stopped if it needs more, and a mutation then saves nothing:
+
+```yaml
+server:
+  graphql_max_sql_statements: 1000
+```
+
+Raise this if you need mutations with many nested rows. See [statement limit](../reference/endpoints.md#statement-limit).
+
 ## 3) Limit how long a request can run
 
 This is on by default too:

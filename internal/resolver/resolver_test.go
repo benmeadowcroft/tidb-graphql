@@ -3328,14 +3328,14 @@ func TestOneToManyConnectionResolver_WithAfterSkipsBatching(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestOneToManyConnectionResolver_WithLastSkipsBatching(t *testing.T) {
+func TestOneToManyConnectionResolver_WithLastIsBatched(t *testing.T) {
 	db, mock := newMockDB(t)
 	defer db.Close()
 
 	users := introspection.Table{
 		Name: "users",
 		Columns: []introspection.Column{
-			{Name: "id", IsPrimaryKey: true},
+			{Name: "id", DataType: "int", ColumnType: "int", IsPrimaryKey: true},
 		},
 	}
 	posts := introspection.Table{
@@ -3380,13 +3380,14 @@ func TestOneToManyConnectionResolver_WithLastSkipsBatching(t *testing.T) {
 		}},
 	}
 
-	args := map[string]interface{}{
-		"last": 1,
-	}
-	plan, err := planner.PlanOneToManyConnection(posts, rel.RemoteColumns[0], 1, field, args)
+	args := map[string]interface{}{"last": 2}
+	columns := planner.SelectedColumnsForConnection(posts, field, nil, nil)
+	query, err := planner.PlanOneToManyConnectionBatch(posts, "user_id", columns, planner.BatchInput{Source: users, LocalColumns: []string{"id"}, Tuples: []planner.ParentTuple{{Values: []any{1}}}},
+		2, &planner.OrderBy{Columns: []string{"id"}, Directions: []string{"DESC"}}, nil)
 	require.NoError(t, err)
-	rows := sqlmock.NewRows([]string{"id"}).AddRow(101)
-	expectQuery(t, mock, plan.Root.SQL, plan.Root.Args, rows)
+	// The page is read backwards, with one more row to see whether there is a page before it.
+	rows := sqlmock.NewRows([]string{"id", "__pos"}).AddRow(103, 0).AddRow(102, 0).AddRow(101, 0)
+	expectQuery(t, mock, query.SQL, query.Args, rows)
 
 	resolverFn := r.makeOneToManyConnectionResolver(users, rel)
 	result, err := resolverFn(graphql.ResolveParams{
@@ -3402,8 +3403,12 @@ func TestOneToManyConnectionResolver_WithLastSkipsBatching(t *testing.T) {
 	require.True(t, ok)
 	nodes, ok := conn["nodes"].([]map[string]interface{})
 	require.True(t, ok)
-	require.Len(t, nodes, 1)
-	assert.EqualValues(t, 101, nodes[0]["databaseId"])
+	require.Len(t, nodes, 2)
+	assert.EqualValues(t, 102, nodes[0]["databaseId"])
+	assert.EqualValues(t, 103, nodes[1]["databaseId"])
+	page := conn["pageInfo"].(map[string]interface{})
+	assert.Equal(t, true, page["hasPreviousPage"])
+	assert.Equal(t, false, page["hasNextPage"])
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

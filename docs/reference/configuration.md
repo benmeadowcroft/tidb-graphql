@@ -288,6 +288,7 @@ database:
 - `server.graphql_max_depth` (int, default: `5`; `0` = unlimited) - most levels of nested rows in an operation, plus one for their columns
 - `server.graphql_max_rows` (int, default: `100000`; `0` = unlimited) - most rows an operation could return
 - `server.graphql_max_complexity` (int, default: `250000`; `0` = unlimited) - most fields an operation could return, over all its rows
+- `server.graphql_max_sql_statements` (int, default: `1000`; `0` = unlimited) - most SQL statements a request can run. See [statement limit](endpoints.md#statement-limit)
 - `server.graphql_default_limit` (int, default: `100`) - default forward page size (`first` when omitted) for root and relationship connection collection fields
 - `server.search.vector_require_index` (bool, default: `true`) - require a vector-search-capable index before exposing vector search root fields
 - `server.search.vector_max_top_k` (int, default: `100`) - maximum allowed `first` value for vector search connection fields

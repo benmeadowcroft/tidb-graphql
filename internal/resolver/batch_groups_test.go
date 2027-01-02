@@ -38,8 +38,6 @@ func (e *answeringExecutor) QueryContext(_ context.Context, sql string, args ...
 // relationCase calls one of the four batched relationship types for a parent whose key is id.
 type relationCase struct {
 	name string
-	// windowArgs is how many arguments follow the parent values.
-	windowArgs int
 	// row is the i-th related row of a parent, before adding the chunk position.
 	row func(parent, i int) []any
 	// columns are the GraphQL names of the values in row.
@@ -64,7 +62,7 @@ func relationCases() []relationCase {
 
 	return []relationCase{
 		{
-			name: relationOneToMany, windowArgs: 2,
+			name:    relationOneToMany,
 			row:     func(parent, i int) []any { return []any{parent*10 + i} },
 			columns: []string{"id"},
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
@@ -73,7 +71,7 @@ func relationCases() []relationCase {
 			},
 		},
 		{
-			name: relationManyToMany, windowArgs: 2,
+			name:    relationManyToMany,
 			row:     func(parent, i int) []any { return []any{parent*10 + i} },
 			columns: []string{"id"},
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
@@ -85,7 +83,7 @@ func relationCases() []relationCase {
 			},
 		},
 		{
-			name: relationEdgeList, windowArgs: 2,
+			name:    relationEdgeList,
 			row:     func(parent, i int) []any { return []any{parent, i} },
 			columns: []string{"companyId", "tagId"},
 			resolve: func(r *Resolver, ctx context.Context, source map[string]interface{}, id int) (map[string]interface{}, bool, error) {
@@ -155,7 +153,7 @@ func startRequest(t *testing.T, count int) (context.Context, *batchState, []map[
 func answerWith(tc relationCase, rowsPerParent int) func(int, string, []any) ([][]any, error) {
 	return func(_ int, _ string, args []any) ([][]any, error) {
 		var rows [][]any
-		for pos, parent := range args[:len(args)-tc.windowArgs] {
+		for pos, parent := range args {
 			for i := 1; i <= rowsPerParent; i++ {
 				row := tc.row(parent.(int), i)
 				rows = append(rows, append(row, int64(pos)))
@@ -233,7 +231,7 @@ func TestBatchLooksUpRepeatedValueOnce(t *testing.T) {
 				}
 			}
 			assert.Equal(t, 1, executor.calls)
-			assert.Len(t, executor.args[0], 2+tc.windowArgs)
+			assert.Len(t, executor.args[0], 2)
 		})
 	}
 }
@@ -346,7 +344,7 @@ func TestSkippedBatchFallsBack(t *testing.T) {
 	// A batch that is skipped once it has started isn't kept as a failure.
 	r := newRelationResolver(&fakeExecutor{})
 	ctx, state, parents := startRequest(t, 1)
-	_, ok, err := r.connectionFromBatch(graphql.ResolveParams{Context: ctx, Source: parents[0]}, state, "key", relationOneToMany, "1",
+	_, ok, err := r.connectionFromBatch(graphql.ResolveParams{Context: ctx, Source: parents[0]}, state, "key", relationOneToMany, introspection.Table{}, "1",
 		func() (map[string]map[string]interface{}, error) { return nil, errBatchSkip })
 	require.NoError(t, err)
 	assert.False(t, ok)

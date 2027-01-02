@@ -66,7 +66,7 @@ func (f *fakeDB) take() counts {
 
 func (f *fakeDB) QueryContext(_ context.Context, query string, _ ...any) (dbexec.Rows, error) {
 	f.add(&f.counts.Reads)
-	return &oneRow{batch: strings.Contains(query, "-1 AS __pos")}, nil
+	return &oneRow{batch: strings.Contains(query, "-1 AS __pos"), totals: strings.Contains(query, "GROUP BY")}, nil
 }
 
 func (f *fakeDB) ExecContext(context.Context, string, ...any) (sql.Result, error) {
@@ -121,7 +121,8 @@ type oneInserted struct{}
 func (oneInserted) LastInsertId() (int64, error) { return 1, nil }
 func (oneInserted) RowsAffected() (int64, error) { return 1, nil }
 
-type oneRow struct{ read, batch bool }
+// oneRow is a row of ones. In a batch, the position of its parent is 0: the last column of a page, and the first of totals.
+type oneRow struct{ read, batch, totals bool }
 
 func (r *oneRow) Next() bool {
 	first := !r.read
@@ -134,7 +135,7 @@ func (r *oneRow) Scan(dest ...any) error {
 		switch d := d.(type) {
 		case *any:
 			*d = int64(1)
-			if r.batch && i == len(dest)-1 {
+			if r.batch && (r.totals && i == 0 || !r.totals && i == len(dest)-1) {
 				*d = int64(0)
 			}
 		case *int64:

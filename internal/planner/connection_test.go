@@ -678,12 +678,8 @@ func TestPlanOneToManyConnectionBatch(t *testing.T) {
 	if !strings.Contains(query.SQL, "__pos") {
 		t.Errorf("expected batch parent alias in SQL, got: %s", query.SQL)
 	}
-	if len(query.Args) != 4 {
-		t.Fatalf("expected 4 args, got %v", query.Args)
-	}
-	if query.Args[0] != 1 || query.Args[1] != 2 || query.Args[2] != 0 || query.Args[3] != 3 {
-		t.Errorf("expected args [1 2 0 3], got %v", query.Args)
-	}
+	assert.Equal(t, []any{1, 2}, query.Args)
+	assert.Contains(t, query.SQL, "__rn > 0 AND __rn <= 3")
 }
 
 func TestPlanOneToManyConnectionBatch_FirstZero(t *testing.T) {
@@ -706,12 +702,8 @@ func TestPlanOneToManyConnectionBatch_FirstZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(query.Args) != 4 {
-		t.Fatalf("expected 4 args, got %v", query.Args)
-	}
-	if query.Args[2] != 0 || query.Args[3] != 1 {
-		t.Errorf("expected row window bounds [0 1], got %v", query.Args[2:])
-	}
+	assert.Equal(t, []any{1, 2}, query.Args)
+	assert.Contains(t, query.SQL, "__rn > 0 AND __rn <= 1")
 }
 
 // TestPlanConnection_CursorsFromBefore015 uses cursors with the key as ASC after a descending column, as v0.14.2 made them. They are refused,

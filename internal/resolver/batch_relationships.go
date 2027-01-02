@@ -68,62 +68,23 @@ func (r *Resolver) tryBatchOneToManyConnection(p graphql.ResolveParams, table in
 		return nil, true, err
 	}
 
-	first, err := planner.ParseFirstWithDefault(p.Args, r.defaultLimit)
+	prepared, err := state.prepare(p, parentKey, func() (preparedConnection, error) {
+		return r.prepareConnection(p, parentKey, relatedTable, pkCols, field)
+	})
 	if err != nil {
 		return nil, true, err
 	}
+	first, mode, orderBy, whereClause := prepared.first, prepared.mode, prepared.orderBy, prepared.where
+	selection, orderByKey, cursorCols, key := prepared.selection, prepared.orderByKey, prepared.cursorCols, prepared.key
 
-	orderBy, err := planner.ParseOrderBy(relatedTable, p.Args)
-	if err != nil {
-		return nil, true, err
-	}
-	if orderBy == nil {
-		pkColNames := make([]string, len(pkCols))
-		pkDirections := make([]string, len(pkCols))
-		for i, col := range pkCols {
-			pkColNames[i] = col.Name
-			pkDirections[i] = "ASC"
-		}
-		orderBy = &planner.OrderBy{
-			Columns:    pkColNames,
-			Directions: pkDirections,
-		}
-	}
-
-	var whereClause *planner.WhereClause
-	if whereArg, ok := p.Args["where"]; ok {
-		if whereMap, ok := whereArg.(map[string]interface{}); ok {
-			whereClause, err = planner.BuildWhereClauseQualifiedWithSchema(r.dbSchema, relatedTable, relatedTable.Name, whereMap)
-			if err != nil {
-				return nil, true, err
-			}
-			if whereClause != nil {
-				if err := planner.ValidateWhereClauseIndexes(r.dbSchema, relatedTable, whereClause); err != nil {
-					return nil, true, err
-				}
-			}
-		}
-	}
-
-	selection := planner.SelectedColumnsForConnection(relatedTable, field, p.Info.Fragments, orderBy)
-	orderByKey := planner.OrderByKey(relatedTable, orderBy.Columns)
-	cursorCols := planner.CursorColumns(relatedTable, orderBy)
-
-	key := batchKey(p, parentKey, selection)
-	return r.connectionFromBatch(p, state, key, relationOneToMany, tupleKeyFromValues([]any{pkValue}), func() (map[string]map[string]interface{}, error) {
+	return r.connectionFromBatch(p, state, key, relationOneToMany, relatedTable, tupleKeyFromValues([]any{pkValue}), func() (map[string]map[string]interface{}, error) {
 		parentField := graphQLFieldNameForColumn(table, localColumn)
 		localColumns := []string{localColumn}
 		parentValues := uniqueParentTuples(parentRows, []string{parentField})
 		if len(parentValues) == 0 {
 			return nil, nil
 		}
-		// Keep original typed parent values so count queries can bind FK args correctly.
-		parentValueByKey := make(map[string]interface{}, len(parentValues))
-		for _, value := range parentValues {
-			parentValueByKey[tupleKeyFromValues(value.Values)] = value.Values[0]
-		}
-
-		chunks := chunkParentTuples(parentValues, batchChunkSize)
+		chunks := chunkParentTuples(parentValues, batchSize(whereClause, 1))
 		if metrics != nil {
 			metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentValues), len(chunks)), relationOneToMany)
 		}
@@ -135,6 +96,7 @@ func (r *Resolver) tryBatchOneToManyConnection(p graphql.ResolveParams, table in
 			orderByKey: orderByKey,
 			cursorCols: cursorCols,
 			first:      first,
+			mode:       mode,
 			relation:   relationOneToMany,
 		}
 		groupedConnections := make(map[string]map[string]interface{})
@@ -142,16 +104,10 @@ func (r *Resolver) tryBatchOneToManyConnection(p graphql.ResolveParams, table in
 			partial, err := runBatchConnectionChunks(
 				p.Context, r, bp, chunk, metrics,
 				func() (planner.SQLQuery, error) {
-					return planner.PlanOneToManyConnectionBatch(relatedTable, remoteColumn, selection, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, first, orderBy, whereClause)
+					return planner.PlanOneToManyConnectionBatch(relatedTable, remoteColumn, selection, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, first, planner.ReadOrder(orderBy, mode), whereClause)
 				},
-				func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
-					parentValue := parentValueByKey[parentID]
-					count, err := planner.BuildOneToManyCountSQL(relatedTable, remoteColumn, parentValue, whereClause)
-					if err != nil {
-						return planner.SQLQuery{}, planner.SQLQuery{}, err
-					}
-					agg, err := planner.BuildOneToManyAggregateBaseSQL(relatedTable, remoteColumn, parentValue, whereClause)
-					return count, agg, err
+				func(selection planner.AggregateSelection) (planner.SQLQuery, error) {
+					return planner.PlanBatchTotals(relatedTable, []string{remoteColumn}, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, selection, whereClause)
 				},
 			)
 			if err != nil {
@@ -220,46 +176,14 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 		return nil, true, fmt.Errorf("missing field AST")
 	}
 
-	first, err := planner.ParseFirstWithDefault(p.Args, r.defaultLimit)
+	prepared, err := state.prepare(p, parentKey, func() (preparedConnection, error) {
+		return r.prepareConnection(p, parentKey, relatedTable, pkCols, field)
+	})
 	if err != nil {
 		return nil, true, err
 	}
-
-	orderBy, err := planner.ParseOrderBy(relatedTable, p.Args)
-	if err != nil {
-		return nil, true, err
-	}
-	if orderBy == nil {
-		pkColNames := make([]string, len(pkCols))
-		pkDirections := make([]string, len(pkCols))
-		for i, col := range pkCols {
-			pkColNames[i] = col.Name
-			pkDirections[i] = "ASC"
-		}
-		orderBy = &planner.OrderBy{
-			Columns:    pkColNames,
-			Directions: pkDirections,
-		}
-	}
-
-	var whereClause *planner.WhereClause
-	if whereArg, ok := p.Args["where"]; ok {
-		if whereMap, ok := whereArg.(map[string]interface{}); ok {
-			whereClause, err = planner.BuildWhereClauseQualifiedWithSchema(r.dbSchema, relatedTable, relatedTable.Name, whereMap)
-			if err != nil {
-				return nil, true, err
-			}
-			if whereClause != nil {
-				if err := planner.ValidateWhereClauseIndexes(r.dbSchema, relatedTable, whereClause); err != nil {
-					return nil, true, err
-				}
-			}
-		}
-	}
-
-	selection := planner.SelectedColumnsForConnection(relatedTable, field, p.Info.Fragments, orderBy)
-	orderByKey := planner.OrderByKey(relatedTable, orderBy.Columns)
-	cursorCols := planner.CursorColumns(relatedTable, orderBy)
+	first, mode, orderBy, whereClause := prepared.first, prepared.mode, prepared.orderBy, prepared.where
+	selection, orderByKey, cursorCols, key := prepared.selection, prepared.orderByKey, prepared.cursorCols, prepared.key
 	localColumns := rel.EffectiveLocalColumns()
 	junctionLocalColumns := rel.EffectiveJunctionLocalFKColumns()
 	junctionRemoteColumns := rel.EffectiveJunctionRemoteFKColumns()
@@ -274,8 +198,7 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 		return nil, true, fmt.Errorf("invalid many-to-many junction remote key mapping")
 	}
 
-	key := batchKey(p, parentKey, selection)
-	return r.connectionFromBatch(p, state, key, relationManyToMany, tupleKeyFromValues(pkValues), func() (map[string]map[string]interface{}, error) {
+	return r.connectionFromBatch(p, state, key, relationManyToMany, relatedTable, tupleKeyFromValues(pkValues), func() (map[string]map[string]interface{}, error) {
 		parentFields := make([]string, len(localColumns))
 		for i, colName := range localColumns {
 			parentFields[i] = graphQLFieldNameForColumn(table, colName)
@@ -284,12 +207,7 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 		if len(parentTuples) == 0 {
 			return nil, nil
 		}
-		parentValueByKey := make(map[string]planner.ParentTuple, len(parentTuples))
-		for _, tuple := range parentTuples {
-			parentValueByKey[tupleKeyFromValues(tuple.Values)] = tuple
-		}
-
-		chunks := chunkParentTuples(parentTuples, batchChunkSize)
+		chunks := chunkParentTuples(parentTuples, batchSize(whereClause, len(localColumns)))
 		if metrics != nil {
 			metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationManyToMany)
 		}
@@ -301,6 +219,7 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 			orderByKey: orderByKey,
 			cursorCols: cursorCols,
 			first:      first,
+			mode:       mode,
 			relation:   relationManyToMany,
 		}
 		groupedConnections := make(map[string]map[string]interface{})
@@ -308,16 +227,10 @@ func (r *Resolver) tryBatchManyToManyConnection(p graphql.ResolveParams, table i
 			partial, err := runBatchConnectionChunks(
 				p.Context, r, bp, chunk, metrics,
 				func() (planner.SQLQuery, error) {
-					return planner.PlanManyToManyConnectionBatch(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, selection, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, first, orderBy, whereClause)
+					return planner.PlanManyToManyConnectionBatch(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, selection, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, first, planner.ReadOrder(orderBy, mode), whereClause)
 				},
-				func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
-					tuple := parentValueByKey[parentID]
-					count, err := planner.BuildManyToManyCountSQL(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, tuple.Values, whereClause)
-					if err != nil {
-						return planner.SQLQuery{}, planner.SQLQuery{}, err
-					}
-					agg, err := planner.BuildManyToManyAggregateBaseSQL(relatedTable, junctionTableObj, junctionLocalColumns, junctionRemoteColumns, remoteColumns, tuple.Values, whereClause)
-					return count, agg, err
+				func(selection planner.AggregateSelection) (planner.SQLQuery, error) {
+					return planner.PlanManyToManyBatchTotals(junctionTableObj, relatedTable, junctionLocalColumns, junctionRemoteColumns, remoteColumns, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, selection, whereClause)
 				},
 			)
 			if err != nil {
@@ -376,46 +289,14 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 		return nil, true, fmt.Errorf("missing field AST")
 	}
 
-	first, err := planner.ParseFirstWithDefault(p.Args, r.defaultLimit)
+	prepared, err := state.prepare(p, parentKey, func() (preparedConnection, error) {
+		return r.prepareConnection(p, parentKey, junctionTable, pkCols, field)
+	})
 	if err != nil {
 		return nil, true, err
 	}
-
-	orderBy, err := planner.ParseOrderBy(junctionTable, p.Args)
-	if err != nil {
-		return nil, true, err
-	}
-	if orderBy == nil {
-		pkColNames := make([]string, len(pkCols))
-		pkDirections := make([]string, len(pkCols))
-		for i, col := range pkCols {
-			pkColNames[i] = col.Name
-			pkDirections[i] = "ASC"
-		}
-		orderBy = &planner.OrderBy{
-			Columns:    pkColNames,
-			Directions: pkDirections,
-		}
-	}
-
-	var whereClause *planner.WhereClause
-	if whereArg, ok := p.Args["where"]; ok {
-		if whereMap, ok := whereArg.(map[string]interface{}); ok {
-			whereClause, err = planner.BuildWhereClauseQualifiedWithSchema(r.dbSchema, junctionTable, junctionTable.Name, whereMap)
-			if err != nil {
-				return nil, true, err
-			}
-			if whereClause != nil {
-				if err := planner.ValidateWhereClauseIndexes(r.dbSchema, junctionTable, whereClause); err != nil {
-					return nil, true, err
-				}
-			}
-		}
-	}
-
-	selection := planner.SelectedColumnsForConnection(junctionTable, field, p.Info.Fragments, orderBy)
-	orderByKey := planner.OrderByKey(junctionTable, orderBy.Columns)
-	cursorCols := planner.CursorColumns(junctionTable, orderBy)
+	first, mode, orderBy, whereClause := prepared.first, prepared.mode, prepared.orderBy, prepared.where
+	selection, orderByKey, cursorCols, key := prepared.selection, prepared.orderByKey, prepared.cursorCols, prepared.key
 	localColumns := rel.EffectiveLocalColumns()
 	junctionLocalColumns := rel.EffectiveJunctionLocalFKColumns()
 	if len(localColumns) == 0 || len(localColumns) != len(pkValues) {
@@ -425,8 +306,7 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 		return nil, true, fmt.Errorf("invalid edge-list junction local key mapping")
 	}
 
-	key := batchKey(p, parentKey, selection)
-	return r.connectionFromBatch(p, state, key, relationEdgeList, tupleKeyFromValues(pkValues), func() (map[string]map[string]interface{}, error) {
+	return r.connectionFromBatch(p, state, key, relationEdgeList, junctionTable, tupleKeyFromValues(pkValues), func() (map[string]map[string]interface{}, error) {
 		parentFields := make([]string, len(localColumns))
 		for i, colName := range localColumns {
 			parentFields[i] = graphQLFieldNameForColumn(table, colName)
@@ -435,12 +315,7 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 		if len(parentTuples) == 0 {
 			return nil, nil
 		}
-		parentValueByKey := make(map[string]planner.ParentTuple, len(parentTuples))
-		for _, tuple := range parentTuples {
-			parentValueByKey[tupleKeyFromValues(tuple.Values)] = tuple
-		}
-
-		chunks := chunkParentTuples(parentTuples, batchChunkSize)
+		chunks := chunkParentTuples(parentTuples, batchSize(whereClause, len(localColumns)))
 		if metrics != nil {
 			metrics.RecordBatchQueriesSaved(p.Context, listBatchQueriesSaved(len(parentTuples), len(chunks)), relationEdgeList)
 		}
@@ -452,6 +327,7 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 			orderByKey: orderByKey,
 			cursorCols: cursorCols,
 			first:      first,
+			mode:       mode,
 			relation:   relationEdgeList,
 		}
 		groupedConnections := make(map[string]map[string]interface{})
@@ -459,16 +335,10 @@ func (r *Resolver) tryBatchEdgeListConnection(p graphql.ResolveParams, table int
 			partial, err := runBatchConnectionChunks(
 				p.Context, r, bp, chunk, metrics,
 				func() (planner.SQLQuery, error) {
-					return planner.PlanEdgeListConnectionBatch(junctionTable, junctionLocalColumns, selection, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, first, orderBy, whereClause)
+					return planner.PlanEdgeListConnectionBatch(junctionTable, junctionLocalColumns, selection, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, first, planner.ReadOrder(orderBy, mode), whereClause)
 				},
-				func(parentID string) (planner.SQLQuery, planner.SQLQuery, error) {
-					tuple := parentValueByKey[parentID]
-					count, err := planner.BuildEdgeListCountSQL(junctionTable, junctionLocalColumns, tuple.Values, whereClause)
-					if err != nil {
-						return planner.SQLQuery{}, planner.SQLQuery{}, err
-					}
-					agg, err := planner.BuildEdgeListAggregateBaseSQL(junctionTable, junctionLocalColumns, tuple.Values, whereClause)
-					return count, agg, err
+				func(selection planner.AggregateSelection) (planner.SQLQuery, error) {
+					return planner.PlanBatchTotals(junctionTable, junctionLocalColumns, planner.BatchInput{Source: table, LocalColumns: localColumns, Tuples: chunk}, selection, whereClause)
 				},
 			)
 			if err != nil {
@@ -624,6 +494,16 @@ func (r *Resolver) tryBatchManyToOne(p graphql.ResolveParams, table introspectio
 			return nil, true, err
 		}
 		mergeGrouped(grouped, partial)
+	}
+	var group []map[string]interface{}
+	for _, tuple := range parentTuples {
+		for _, row := range grouped[tupleKeyFromValues(tuple.Values)] {
+			row[batchParentKeyField] = key
+			group = append(group, row)
+		}
+	}
+	if len(group) > 0 {
+		state.setParentRows(key, group)
 	}
 	state.setChildRows(key, grouped)
 

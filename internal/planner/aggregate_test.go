@@ -156,34 +156,6 @@ func TestPlanRelationshipAggregate(t *testing.T) {
 	})
 }
 
-func TestPlanRelationshipAggregateBatch(t *testing.T) {
-	table := introspection.Table{
-		Name: "orders",
-		Columns: []introspection.Column{
-			{Name: "id", DataType: "int"},
-			{Name: "customer_id", DataType: "int"},
-			{Name: "total", DataType: "decimal"},
-		},
-	}
-
-	t.Run("batch aggregate with GROUP BY", func(t *testing.T) {
-		selection := AggregateSelection{Count: true}
-		planned, err := PlanRelationshipAggregateBatch(table, selection, "customer_id", []interface{}{1, 2, 3}, nil)
-		require.NoError(t, err)
-		assert.Contains(t, planned.SQL, "GROUP BY")
-		assert.Contains(t, planned.SQL, "__group_key")
-		assert.Contains(t, planned.SQL, "COUNT(*)")
-		assert.Len(t, planned.Args, 3)
-	})
-
-	t.Run("empty values returns empty query", func(t *testing.T) {
-		selection := AggregateSelection{Count: true}
-		planned, err := PlanRelationshipAggregateBatch(table, selection, "customer_id", []interface{}{}, nil)
-		require.NoError(t, err)
-		assert.Empty(t, planned.SQL)
-	})
-}
-
 func TestBuildAggregateSelectClauses(t *testing.T) {
 	t.Run("all aggregate types", func(t *testing.T) {
 		selection := AggregateSelection{

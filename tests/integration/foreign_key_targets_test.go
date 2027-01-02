@@ -112,10 +112,7 @@ func (s storedKeySchema) ids(t *testing.T, field, label string) map[string]strin
 	return ids
 }
 
-var emptyMax = regexp.MustCompile(`"max":\{"\w+":null\}`)
-
-// wantBoth runs a query with and without batching. Batched, it takes the given number of statements. Without rows, max can be null or an
-// object of nulls, depending on how it was read, so they count as equal.
+// wantBoth runs a query with and without batching. Batched, it takes the given number of statements.
 func (s storedKeySchema) wantBoth(t *testing.T, query, expected string, statements int) {
 	t.Helper()
 	for _, batched := range []bool{false, true} {
@@ -125,7 +122,7 @@ func (s storedKeySchema) wantBoth(t *testing.T, query, expected string, statemen
 		}
 		data, errs := s.do(ctx, query)
 		assert.Empty(t, errs, "%s, batched %t", query, batched)
-		assert.JSONEq(t, emptyMax.ReplaceAllString(expected, `"max":null`), emptyMax.ReplaceAllString(data, `"max":null`), "%s, batched %t", query, batched)
+		assert.JSONEq(t, expected, data, "%s, batched %t", query, batched)
 		if batched {
 			assert.Equal(t, statements, s.executor.statements, "%s: statements", query)
 		}
@@ -150,18 +147,18 @@ func TestForeignKeyTargets_Reads(t *testing.T) {
 			first, last := k.linked[0], k.linked[len(k.linked)-1]
 			n := len(k.linked)
 
-			// From the tags. Tag 6 has no links. Batched, the first pages, counts and aggregates are read for both tags at once, and last pages one by one.
+			// From the tags. Tag 6 has no links. Batched, each page, count and aggregate is read for both tags at once.
 			tags := func(statements int, selection, none, want string) {
 				t.Helper()
 				s.wantBoth(t, "{tags{nodes{x:"+selection+"}}}", fmt.Sprintf(`{"tags":{"nodes":[{"x":%s},{"x":%s}]}}`, none, want), statements)
 			}
 			tags(2, list+"{nodes{label}}", labelNodes(), labelNodes(k.linked...))
 			tags(2, list+"(first:1){nodes{label}}", labelNodes(), labelNodes(first))
-			tags(3, list+"(last:1){nodes{label}}", labelNodes(), labelNodes(last))
-			for i, page := range []string{"", "(last:1)"} {
-				tags(3+2*i, list+page+"{totalCount}", `{"totalCount":0}`, fmt.Sprintf(`{"totalCount":%d}`, n))
-				tags(3+2*i, list+page+"{aggregate{count max{label}}}", `{"aggregate":{"count":0,"max":{"label":null}}}`, fmt.Sprintf(`{"aggregate":{"count":%d,"max":{"label":%q}}}`, n, last))
-				tags(3+2*i, marks+page+"{aggregate{count max{note}}}", `{"aggregate":{"count":0,"max":{"note":null}}}`, `{"aggregate":{"count":1,"max":{"note":3}}}`)
+			tags(2, list+"(last:1){nodes{label}}", labelNodes(), labelNodes(last))
+			for _, page := range []string{"", "(last:1)"} {
+				tags(3, list+page+"{totalCount}", `{"totalCount":0}`, fmt.Sprintf(`{"totalCount":%d}`, n))
+				tags(3, list+page+"{aggregate{count max{label}}}", `{"aggregate":{"count":0,"max":{"label":null}}}`, fmt.Sprintf(`{"aggregate":{"count":%d,"max":{"label":%q}}}`, n, last))
+				tags(3, marks+page+"{aggregate{count max{note}}}", `{"aggregate":{"count":0,"max":{"note":null}}}`, `{"aggregate":{"count":1,"max":{"note":3}}}`)
 			}
 			if n == 1 {
 				tags(3, marks+"{nodes{note "+toOne+"{label}}}", `{"nodes":[]}`, fmt.Sprintf(`{"nodes":[{"note":3,%q:{"label":%q}}]}`, toOne, first))
@@ -412,6 +409,13 @@ func TestForeignKeyTargets_SameTablesInTwoDatabases(t *testing.T) {
 			assert.JSONEq(t, `[{"label":"`+label+`"}]`, s.rows(t, ns, "Owner", "(where:{"+pets+`:{some:{label:{eq:"p`+fmt.Sprint(n)+`"}}}})`, "label"))
 			assert.JSONEq(t, fmt.Sprintf(`[{"label":"p%d",%q:{"label":%q},%q:{"nodes":[{"databaseId":1}]},%q:{"nodes":[{"note":%d}]}}]`, n, owner, label, toys, marks, n),
 				s.rows(t, ns, "Pet", "(where:{"+toys+":{some:{}}})", "label "+owner+"{label} "+toys+"{nodes{databaseId}} "+marks+"{nodes{note}}"))
+
+			list := s.mustFieldOf(t, ns+"_Query", ns+"_PetConnection")
+			batched, single, statements := s.answers(t, fmt.Sprintf("{%s{%s{nodes{label %s{totalCount nodes{databaseId}} %s(last:1){totalCount nodes{note}} %s{label %s(last:1){totalCount nodes{label}}}}}}}",
+				strings.ToLower(ns), list, toys, marks, owner, pets), nil)
+			assert.NotContains(t, single, `"errors"`)
+			assert.JSONEq(t, single, batched)
+			assert.Equal(t, 8, statements)
 		})
 	}
 }

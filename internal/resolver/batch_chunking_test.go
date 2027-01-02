@@ -88,8 +88,8 @@ func TestTryBatchManyToManyConnection_Chunking(t *testing.T) {
 
 	assert.Equal(t, 2, executor.calls)
 	require.Len(t, executor.args, 2)
-	assert.Len(t, executor.args[0], batchChunkSize+2)
-	assert.Len(t, executor.args[1], 3)
+	assert.Len(t, executor.args[0], batchChunkSize)
+	assert.Len(t, executor.args[1], 1)
 }
 
 func TestTryBatchEdgeListConnection_Chunking(t *testing.T) {
@@ -167,6 +167,6 @@ func TestTryBatchEdgeListConnection_Chunking(t *testing.T) {
 
 	assert.Equal(t, 2, executor.calls)
 	require.Len(t, executor.args, 2)
-	assert.Len(t, executor.args[0], batchChunkSize+2)
-	assert.Len(t, executor.args[1], 3)
+	assert.Len(t, executor.args[0], batchChunkSize)
+	assert.Len(t, executor.args[1], 1)
 }

@@ -195,11 +195,11 @@ func TestStoredKeyRelationships(t *testing.T) {
 						{"many to one", "{pets(first:" + fmt.Sprint(len(all)) + "){nodes{databaseId owner{label}}}}", nodes("pets", `{"databaseId":$N,"owner":{"label":$L}}`, all...), 2},
 						{"many to many", "{owners{nodes{label tags{nodes{databaseId}}}}}", nodes("owners", `{"label":$L,"tags":{"nodes":[{"databaseId":$N}]}}`, all...), 2},
 						{"edge list", "{owners{nodes{label awards{nodes{note badge{label}}}}}}", nodes("owners", `{"label":$L,"awards":{"nodes":[{"note":"note$N","badge":{"label":$L}}]}}`, all...), 3},
-						{"nested, with shared parents", "{pets{nodes{owner{label pets{nodes{databaseId}}}}}}", nodes("pets", petsOfOwner, append(append([]int{}, all...), all...)...), 2 + 2*len(all)},
-						{"total", "{owners{nodes{label pets{totalCount}}}}", nodes("owners", `{"label":$L,"pets":{"totalCount":2}}`, all...), 2 + len(all)},
-						{"aggregate", "{owners{nodes{label pets{aggregate{sum{databaseId}}}}}}", nodes("owners", `{"label":$L,"pets":{"aggregate":{"sum":{"databaseId":$S}}}}`, all...), 2 + len(all)},
-						{"many to many aggregate", "{owners{nodes{label tags{aggregate{sum{databaseId}}}}}}", nodes("owners", `{"label":$L,"tags":{"aggregate":{"sum":{"databaseId":$N}}}}`, all...), 2 + len(all)},
-						{"edge list aggregate", "{owners{nodes{label awards{aggregate{sum{badgeId}}}}}}", nodes("owners", `{"label":$L,"awards":{"aggregate":{"sum":{"badgeId":$N}}}}`, all...), 2 + len(all)},
+						{"nested, with shared parents", "{pets{nodes{owner{label pets{nodes{databaseId}}}}}}", nodes("pets", petsOfOwner, append(append([]int{}, all...), all...)...), 3},
+						{"total", "{owners{nodes{label pets{totalCount}}}}", nodes("owners", `{"label":$L,"pets":{"totalCount":2}}`, all...), 3},
+						{"aggregate", "{owners{nodes{label pets{aggregate{sum{databaseId}}}}}}", nodes("owners", `{"label":$L,"pets":{"aggregate":{"sum":{"databaseId":$S}}}}`, all...), 3},
+						{"many to many aggregate", "{owners{nodes{label tags{aggregate{sum{databaseId}}}}}}", nodes("owners", `{"label":$L,"tags":{"aggregate":{"sum":{"databaseId":$N}}}}`, all...), 3},
+						{"edge list aggregate", "{owners{nodes{label awards{aggregate{sum{badgeId}}}}}}", nodes("owners", `{"label":$L,"awards":{"aggregate":{"sum":{"badgeId":$N}}}}`, all...), 3},
 					} {
 						for _, batched := range []bool{false, true} {
 							ctx := t.Context()

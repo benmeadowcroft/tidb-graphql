@@ -66,17 +66,10 @@ func seedBatchGroup(state *batchState, key string, connections map[string]map[st
 	}
 }
 
-func shouldBatchForwardConnection(args map[string]interface{}) bool {
-	if hasConnectionCursorArg(args, "after") || hasConnectionCursorArg(args, "before") {
-		return false
-	}
-	if args == nil {
-		return true
-	}
-	if last, ok := args["last"]; ok && last != nil {
-		return false
-	}
-	return true
+// shouldBatchConnection reports whether a page can be read for all parents together: the first or last one can, but not
+// one that starts at a cursor.
+func shouldBatchConnection(args map[string]interface{}) bool {
+	return !hasConnectionCursorArg(args, "after") && !hasConnectionCursorArg(args, "before")
 }
 
 func hasConnectionCursorArg(args map[string]interface{}, key string) bool {

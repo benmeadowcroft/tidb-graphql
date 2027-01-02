@@ -11,8 +11,8 @@ type batchState struct {
 	parentRows     map[string][]map[string]interface{}
 	childRows      map[string]map[string][]map[string]interface{}
 	connectionRows map[string]map[string]map[string]interface{}
-	aggregateRows  map[string]map[string]map[string]interface{}
 	batchErrors    map[string]error
+	prepared       map[string]preparedResult
 	cacheHits      int32
 	cacheMisses    int32
 }
@@ -29,8 +29,8 @@ func NewBatchingContext(ctx context.Context) context.Context {
 		parentRows:     make(map[string][]map[string]interface{}),
 		childRows:      make(map[string]map[string][]map[string]interface{}),
 		connectionRows: make(map[string]map[string]map[string]interface{}),
-		aggregateRows:  make(map[string]map[string]map[string]interface{}),
 		batchErrors:    make(map[string]error),
+		prepared:       make(map[string]preparedResult),
 	})
 }
 

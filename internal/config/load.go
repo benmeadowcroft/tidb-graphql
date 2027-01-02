@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"tidb-graphql/internal/dbexec"
 	"tidb-graphql/internal/gqlcost"
 	"tidb-graphql/internal/gqlrequest"
 
@@ -282,6 +283,7 @@ func defineFlags() {
 		pflag.Int("server.graphql_max_complexity", 0, "Maximum estimated fields in a GraphQL response (0 = unlimited)")
 		pflag.Duration("server.graphql_timeout", 0, "Longest time a GraphQL request can run (0 = unlimited)")
 		pflag.Int("server.graphql_max_rows", 0, "Maximum estimated rows a GraphQL operation returns (0 = unlimited)")
+		pflag.Int("server.graphql_max_sql_statements", 0, "Maximum SQL statements a GraphQL request can run (0 = unlimited)")
 		pflag.Int("server.graphql_default_limit", 0, "Default page size for GraphQL connection collection queries")
 		pflag.Bool("server.search.vector_require_index", false, "Require vector-search-capable indexes before exposing vector search fields")
 		pflag.Int("server.search.vector_max_top_k", 0, "Maximum allowed page size (first) for vector search connection fields")
@@ -416,6 +418,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.graphql_max_complexity", gqlcost.DefaultMaxComplexity)
 	v.SetDefault("server.graphql_timeout", 10*time.Second)
 	v.SetDefault("server.graphql_max_rows", gqlcost.DefaultMaxRows)
+	v.SetDefault("server.graphql_max_sql_statements", dbexec.DefaultMaxStatements)
 	v.SetDefault("server.graphql_default_limit", 100)
 	v.SetDefault("server.search.vector_require_index", true)
 	v.SetDefault("server.search.vector_max_top_k", 100)

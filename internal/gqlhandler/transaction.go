@@ -36,12 +36,12 @@ func (h *handler) mutate(ctx context.Context, w *responseWriter, run runFunc) {
 	}
 	logger := logging.FromContext(ctx)
 
-	if _, ok := timedOut(ctx); ok {
+	if limitReached(ctx) != nil {
 		w.send(w.cancelled(ctx))
 		return
 	}
 	tx, err := h.Executor.BeginTx(ctx)
-	if _, ok := timedOut(ctx); ok && err != nil {
+	if err != nil && limitReached(ctx) != nil {
 		w.send(w.cancelled(ctx))
 		return
 	}
@@ -51,7 +51,7 @@ func (h *handler) mutate(ctx context.Context, w *responseWriter, run runFunc) {
 		return
 	}
 
-	mutation := resolver.NewMutationContext(tx)
+	mutation := resolver.NewMutationContext(dbexec.CountTx(ctx, tx))
 	finished := false
 	rollback := func() {
 		finished = true
